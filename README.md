@@ -217,7 +217,8 @@ Se você já usa SSH (GitHub, servidores), provavelmente já tem uma. Teste:
 ls ~/.ssh/id_ed25519.pub
 ```
 
-Se o arquivo existir, pule para a Etapa 2. Se não existir, gere:
+**Se o arquivo existir, pule para a Etapa 2 — não gere outra.** Se não
+existir, gere:
 
 **Linux ou macOS** (terminal):
 
@@ -226,6 +227,24 @@ ssh-keygen -t ed25519 -C "assistente de casa"
 # Enter para aceitar o caminho padrão
 # Enter duas vezes para não usar passphrase (mais simples; troque depois se quiser)
 ```
+
+> ⚠️ **Se aparecer `Overwrite (y/n)?`, responda `n`.**
+> Esse prompt significa que já existe uma chave em `~/.ssh/id_ed25519`.
+> Responder `y` **substitui a chave antiga**: todo servidor e conta que
+> confiavam nela passam a recusar você — inclusive o `git push` do GitHub se
+> você usa SSH. A chave antiga não é recuperada pelo `ssh-keygen`.
+>
+> Se você já respondeu `y` por engano, o conserto é registrar a chave nova
+> onde a antiga estava:
+>
+> - **GitHub:** Settings (da sua conta, não do repositório) → *SSH and GPG
+>   keys* → **New SSH key** → cole o conteúdo do `.pub` → depois teste com
+>   `ssh -T git@github.com`;
+> - **outros servidores:** `ssh-copy-id -i ~/.ssh/id_ed25519.pub usuario@host`
+>   de cada máquina, ou restaure o `authorized_keys` pelo console.
+>
+> Se a chave antiga não estava registrada em lugar nenhum, não houve perda:
+> siga normalmente com a nova.
 
 **Windows 10/11** (PowerShell — o `ssh-keygen` já vem no sistema):
 
@@ -250,6 +269,11 @@ Deve sair **uma linha só**, assim:
 ```
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...resto... assistente de casa
 ```
+
+`ssh-ed25519` é exatamente o tipo que o projeto pede — o instalador aceita
+somente `ssh-ed25519`, `ssh-rsa` e `ecdsa-sha2-*`, e o servidor usa host key
+Ed25519 com `AuthenticationMethods publickey`. **Não** use `-t rsa` nem
+`-t dsa`.
 
 Copie tudo, do `ssh-ed25519` até o final. É essa linha inteira que vai para o
 GitHub — sem ela o build **falha de propósito**, porque não existe acesso por
@@ -492,7 +516,8 @@ já responde. É a **única manutenção rotineira** do sistema — ver
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | Build falha: "SSH é obrigatório" | variável não cadastrada ou na aba *Secrets* | refaça a Etapa 2 |
-| Build falha: "Chave SSH inválida" | colou a chave **privada**, ou faltou o prefixo `ssh-ed25519` | copie de novo o `.pub` inteiro |
+| Build falha: "Chave SSH inválida" | colou a chave **privada**, faltou o prefixo `ssh-ed25519`, ou é outro tipo (`-t rsa`) | copie de novo o `.pub` inteiro, começando em `ssh-ed25519` |
+| `git push` no GitHub parou de funcionar | a chave foi sobrescrita na Etapa 1 | registre o novo `.pub` em *Settings → SSH and GPG keys* |
 | Build falha: "espaço insuficiente" | `tamanho` grande demais para o disco do runner | use `6G` |
 | `scp` do modelo: "No space left on device" | enviou para `/tmp` (256 MB em RAM) | envie para `/memoria/tmp/` |
 | Pendrive não aparece no boot | Secure Boot ligado, ou ordem de boot | desligue Secure Boot; use o menu de boot (`F12`) |
