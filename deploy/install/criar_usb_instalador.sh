@@ -71,6 +71,40 @@ validar_chave() {
     [[ $invalidas -eq 0 && $validas -gt 0 ]]
 }
 
+# Garante que os nodes /dev/<disco>N existam. `partprobe` só atualiza a tabela
+# do kernel: quem cria os arquivos em /dev é o udev. Em container (sem udev)
+# ou logo após particionar um disco recém-plugado, os nodes podem demorar ou
+# nunca aparecer -- e o mkfs falharia com "No such file or directory".
+aguardar_particoes() {  # aguardar_particoes <disco> <n> [n...]
+    local disco="$1"; shift
+    local n part nome_disco nome_part major_minor faltando
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        faltando=0
+        for n in "$@"; do
+            [[ -b "$(partdev "$disco" "$n")" ]] || faltando=1
+        done
+        (( faltando == 0 )) && return 0
+        partprobe "$disco" 2>/dev/null || true
+        command -v partx >/dev/null 2>&1 && partx -a "$disco" 2>/dev/null || true
+        udevadm settle 2>/dev/null || true
+        sleep 1
+    done
+    # Último recurso: o kernel já registrou a partição em sysfs; criamos o node.
+    nome_disco="$(basename "$disco")"
+    for n in "$@"; do
+        part="$(partdev "$disco" "$n")"
+        [[ -b "$part" ]] && continue
+        nome_part="$(basename "$part")"
+        major_minor="$(cat "/sys/block/$nome_disco/$nome_part/dev" 2>/dev/null)" || continue
+        mknod "$part" b "${major_minor%%:*}" "${major_minor##*:}" 2>/dev/null || true
+        chmod 0660 "$part" 2>/dev/null || true
+    done
+    for n in "$@"; do
+        [[ -b "$(partdev "$disco" "$n")" ]] || return 1
+    done
+    return 0
+}
+
 perfil_ativo() {  # nome do perfil marcado em hardware.json
     python3 - "$1" <<'PY'
 import json, sys
@@ -238,23 +272,17 @@ trap cleanup EXIT
 modprobe loop 2>/dev/null || true
 LOOP="$(losetup -Pf --show "$SAIDA")"
 log "loop: $LOOP"
-partprobe "$LOOP" 2>/dev/null || true
-udevadm settle || true
-sleep 1
-if [[ "$LOOP" =~ [0-9]$ ]]; then
-    P2="${LOOP}p2"; P3="${LOOP}p3"
-else
-    P2="${LOOP}2"; P3="${LOOP}3"
-fi
+partdev() { if [[ "$1" =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "${1}$2"; fi; }
+P2="$(partdev "$LOOP" 2)"
+P3="$(partdev "$LOOP" 3)"
 
 log "particionando"
 sgdisk --zap-all "$LOOP"
 sgdisk -n 1:0:+1M -t 1:ef02 -c 1:bios "$LOOP"
 sgdisk -n 2:0:+512M -t 2:ef00 -c 2:esp "$LOOP"
 sgdisk -n 3:0:0 -t 3:8300 -c 3:live "$LOOP"
-partprobe "$LOOP" 2>/dev/null || true
-udevadm settle || true
-sleep 1
+aguardar_particoes "$LOOP" 2 3 \
+    || morrer "partições da imagem não apareceram em /dev após sgdisk"
 
 mkfs.vfat -F32 -n ASSISTENTE "$P2" >/dev/null
 mkfs.ext4 -q -F -L live "$P3"

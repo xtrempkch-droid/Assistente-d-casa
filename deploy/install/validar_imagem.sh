@@ -69,21 +69,47 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# `partprobe` atualiza o kernel; quem cria os nodes /dev é o udev. Sem este
+# laço, o validador falha em container/CI na primeira leitura.
+aguardar_particoes() {  # aguardar_particoes <disco> <n> [n...]
+    local disco="$1"; shift
+    local n part nome_disco nome_part major_minor faltando
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        faltando=0
+        for n in "$@"; do
+            [[ -b "$(partdev "$disco" "$n")" ]] || faltando=1
+        done
+        (( faltando == 0 )) && return 0
+        partprobe "$disco" 2>/dev/null || true
+        command -v partx >/dev/null 2>&1 && partx -a "$disco" 2>/dev/null || true
+        udevadm settle 2>/dev/null || true
+        sleep 1
+    done
+    nome_disco="$(basename "$disco")"
+    for n in "$@"; do
+        part="$(partdev "$disco" "$n")"
+        [[ -b "$part" ]] && continue
+        nome_part="$(basename "$part")"
+        major_minor="$(cat "/sys/block/$nome_disco/$nome_part/dev" 2>/dev/null)" || continue
+        mknod "$part" b "${major_minor%%:*}" "${major_minor##*:}" 2>/dev/null || true
+    done
+    for n in "$@"; do
+        [[ -b "$(partdev "$disco" "$n")" ]] || return 1
+    done
+    return 0
+}
+
+partdev() { if [[ "$1" =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "${1}$2"; fi; }
+
 log "verificando tabela GPT"
 sgdisk -v "$IMAGEM" | tail -3
 sgdisk -p "$IMAGEM" | sed -n '1,12p'
 
 modprobe loop 2>/dev/null || true
 LOOP="$(losetup -Pf --show "$IMAGEM")"
-partprobe "$LOOP" 2>/dev/null || true
-udevadm settle || true
-sleep 1
-if [[ "$LOOP" =~ [0-9]$ ]]; then
-    P1="${LOOP}p1"; P2="${LOOP}p2"; P3="${LOOP}p3"
-else
-    P1="${LOOP}1"; P2="${LOOP}2"; P3="${LOOP}3"
-fi
-[[ -b "$P1" && -b "$P2" && -b "$P3" ]] || falha "partições esperadas não existem em $LOOP"
+P1="$(partdev "$LOOP" 1)"; P2="$(partdev "$LOOP" 2)"; P3="$(partdev "$LOOP" 3)"
+aguardar_particoes "$LOOP" 1 2 3 \
+    || falha "partições esperadas não existem em $LOOP (kernel/udev)"
 
 tipo1="$(lsblk -no PARTTYPE "$P1" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"
 tipo2="$(lsblk -no PARTTYPE "$P2" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"

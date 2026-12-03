@@ -109,6 +109,39 @@ partdev() {
     if [[ "$1" =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "${1}$2"; fi
 }
 
+# Garante que os nodes /dev/<disco>N existam. `partprobe` só atualiza a tabela
+# do kernel: quem cria os arquivos em /dev é o udev. Em live/CD ou container
+# sem udev, o mkfs falha com "No such file or directory".
+aguardar_particoes() {  # aguardar_particoes <disco> <n> [n...]
+    local disco="$1"; shift
+    local n part nome_disco nome_part major_minor faltando
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        faltando=0
+        for n in "$@"; do
+            [[ -b "$(partdev "$disco" "$n")" ]] || faltando=1
+        done
+        (( faltando == 0 )) && return 0
+        partprobe "$disco" 2>/dev/null || true
+        command -v partx >/dev/null 2>&1 && partx -a "$disco" 2>/dev/null || true
+        udevadm settle 2>/dev/null || true
+        sleep 1
+    done
+    nome_disco="$(basename "$disco")"
+    for n in "$@"; do
+        part="$(partdev "$disco" "$n")"
+        [[ -b "$part" ]] && continue
+        nome_part="$(basename "$part")"
+        major_minor="$(cat "/sys/block/$nome_disco/$nome_part/dev" 2>/dev/null)" || continue
+        mknod "$part" b "${major_minor%%:*}" "${major_minor##*:}" 2>/dev/null || true
+        chmod 0660 "$part" 2>/dev/null || true
+    done
+    for n in "$@"; do
+        [[ -b "$(partdev "$disco" "$n")" ]] || return 1
+    done
+    return 0
+}
+
+
 listar_discos() {
     lsblk -dno NAME,SIZE,MODEL,TYPE | awk '$4=="disk" {printf "  /dev/%-8s %-8s %s\n", $1, $2, substr($0, index($0,$3))}'
 }
@@ -242,9 +275,8 @@ else
     sgdisk -n 5:0:+"${MODELS_MIB}"M -t 5:8300 -c 5:models "$DISCO"
     sgdisk -n 6:0:0 -t 6:8300 -c 6:memoria "$DISCO"
 fi
-partprobe "$DISCO" 2>/dev/null || true
-udevadm settle || true
-sleep 1
+aguardar_particoes "$DISCO" 1 2 3 4 5 \
+    || morrer "partições de $DISCO não apareceram em /dev (kernel/udev)"
 
 log "formatando"
 mkfs.vfat -F32 -n ESP "$P2" >/dev/null
@@ -259,9 +291,8 @@ if [[ -n "$MEM_DISCO" ]]; then
     log "preparando /memoria em $MEM_DISCO"
     sgdisk --zap-all "$MEM_DISCO"
     sgdisk -n 1:0:0 -t 1:8300 -c 1:memoria "$MEM_DISCO"
-    partprobe "$MEM_DISCO" 2>/dev/null || true
-    udevadm settle || true
-    sleep 1
+    aguardar_particoes "$MEM_DISCO" 1 \
+        || morrer "partição de /memoria não apareceu em /dev"
 fi
 mkfs.ext4 -q -F -L memoria "$MEM_PART"
 
