@@ -1,0 +1,21 @@
+# =============================================================================
+# Exemplo de entrada GRUB para o sistema imutável (SquashFS em root).
+# Copie/adapte para /etc/grub.d/40_custom e rode `update-grub`.
+#
+# Substitua:
+#   UUID_SQUASHFS -> partição SATA onde vive o squashfs (blkid)
+#   UUID_BOOT     -> partição /boot (kernel + initramfs, se separada)
+# =============================================================================
+
+menuentry "Assistente de Casa (imutavel)" --class linux --class gnu-linux {
+    search --no-floppy --fs-uuid --set=root UUID_BOOT
+    linux  /vmlinuz root=UUID=UUID_SQUASHFS ro rootfstype=squashfs \
+           isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 \
+           transparent_hugepage=madvise nowatchdog loglevel=4 quiet
+    initrd /initrd.img
+}
+
+# Observação: se o seu initramfs não suportar squashfs, gere-o com
+#   MODULES="squashfs overlay" e rode `update-initramfs -u`.
+# Para inspecionar a linha efetiva depois do boot:
+#   cat /proc/cmdline

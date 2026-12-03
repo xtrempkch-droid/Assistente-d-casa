@@ -1,0 +1,225 @@
+{
+  "_observacao": "Arquivo padrao do repositorio. Em producao ele e copiado para /memoria/config/config.json e passa a ser o unico editavel (particao RW). Chaves com prefixo _ sao comentarios e podem ser ignoradas pelo codigo.",
+  "versao": 1,
+  "identidade": {
+    "nome": "Casa",
+    "persona": "Você é a assistente pessoal da casa. Responda em português do Brasil, de forma direta, calorosa e curta. Nunca use Markdown, listas com marcadores, emojis ou asteriscos: sua resposta será falada. Prefira frases completas e curtas. Se não souber, diga que não sabe em vez de inventar.",
+    "idioma": "pt-BR",
+    "timezone": "America/Sao_Paulo",
+    "cidade": "São Paulo",
+    "latitude": -23.5505,
+    "longitude": -46.6333
+  },
+  "caminhos": {
+    "memoria": "/memoria",
+    "modelos": "/models",
+    "config": "/memoria/config",
+    "db": "/memoria/db/memoria.db",
+    "audio": "/memoria/audio",
+    "cache": "/memoria/cache",
+    "logs": "/memoria/log",
+    "tmp": "/memoria/tmp",
+    "schema": "/opt/assistente/db/schema.sql"
+  },
+  "cpu": {
+    "_observacao": "Referencia documental; a pinagem real e feita por taskset/systemd. 0-7 llama.cpp, 8-10 TTS, 11 orquestrador/SO.",
+    "llama": "0-7",
+    "tts": "8-10",
+    "orquestrador": 11,
+    "governador": "performance"
+  },
+  "llama": {
+    "base_url": "http://127.0.0.1:8080",
+    "modelo": "local",
+    "conexao_timeout_s": 5,
+    "leitura_timeout_s": 120,
+    "max_tokens": 320,
+    "max_tokens_reasoning": 768,
+    "temperatura": 0.4,
+    "top_p": 0.9,
+    "top_k": 40,
+    "repeat_penalty": 1.1,
+    "stop": [
+      "</s>",
+      "<|eot_id|>"
+    ],
+    "ctx": 4096,
+    "threads": 8,
+    "cache_prompt": true,
+    "mlock": true,
+    "args_extras": [],
+    "payload_extra": {},
+    "_payload_extra_observacao": "Para modelos com thinking nativo, ex.: {\"chat_template_kwargs\": {\"enable_thinking\": true}}. O filtro de <think> continua ativo de qualquer forma."
+  },
+  "prompt": {
+    "historico_turnos": 6,
+    "max_fatos": 4,
+    "max_trechos_web": 3,
+    "orcamento_web_chars": 1200,
+    "max_caracteres_pergunta": 1200
+  },
+  "reasoning": {
+    "_observacao": "auto = liga o modo de espera/thinking para perguntas que provavelmente demoram. on = sempre. off = nunca. O filtro de <think> fica sempre ativo.",
+    "modo": "auto",
+    "gatilhos": [
+      "explique",
+      "por que",
+      "porque",
+      "compare",
+      "calcule",
+      "analise",
+      "passo a passo",
+      "detalhe",
+      "raciocine",
+      "pense"
+    ],
+    "min_caracteres": 180
+  },
+  "cache": {
+    "habilitado": true,
+    "ttl_estavel_s": 604800,
+    "ttl_temporal_s": 1800,
+    "max_entradas": 5000,
+    "ttl_audios_dias": 90,
+    "audios_max_mb": 512
+  },
+  "busca_web": {
+    "habilitada": true,
+    "provedor": "searxng",
+    "searxng_url": "http://127.0.0.1:8888",
+    "ddg_url": "https://html.duckduckgo.com/html/",
+    "timeout_s": 6,
+    "max_resultados": 5,
+    "max_trechos_prompt": 3,
+    "gatilhos": [
+      "hoje",
+      "agora",
+      "ontem",
+      "amanhã",
+      "notícia",
+      "notícias",
+      "cotação",
+      "preço",
+      "quanto está",
+      "resultado",
+      "jogo",
+      "placar",
+      "clima",
+      "previsão",
+      "última versão",
+      "lançou",
+      "estreou",
+      "quem é o",
+      "quem é a",
+      "pesquise",
+      "pesquisa",
+      "busque",
+      "na internet",
+      "atual"
+    ],
+    "user_agent": "AssistenteDeCasa/1.0 (+contato local)"
+  },
+  "clima": {
+    "habilitado": true,
+    "url": "https://api.open-meteo.com/v1/forecast",
+    "ttl_s": 900,
+    "timeout_s": 4,
+    "unidade_temperatura": "celsius",
+    "aquecer": true,
+    "_observacao": "aquecer=true mantém o cache do Open-Meteo quente para o gatilho de clima; o gatilho em si nunca faz HTTP."
+  },
+  "tts": {
+    "_observacao": "O Kokoro-82M exige um serviço ONNX local persistente (systemd, núcleos 8-10) compatível com POST /v1/audio/speech. O Python do orquestrador é stdlib e só fala HTTP. Piper é o fallback por comando (binário nativo). O motor 'silencio' serve para bancada sem TTS.",
+    "motor_primario": "kokoro",
+    "fallback": "piper",
+    "voz": "pf_dora",
+    "idioma": "pt-br",
+    "sample_rate": 24000,
+    "cpu_affinity": "8-10",
+    "rtf_max": 1.0,
+    "max_chars_por_sintese": 320,
+    "timeout_s": 30,
+    "engines": {
+      "kokoro": {
+        "enabled": true,
+        "modo": "http",
+        "url": "http://127.0.0.1:8010/v1/audio/speech",
+        "model": "kokoro",
+        "voice": "pf_dora",
+        "timeout_s": 30,
+        "payload_extra": {
+          "lang_code": "p",
+          "speed": 1.0
+        }
+      },
+      "piper": {
+        "enabled": true,
+        "modo": "command",
+        "input": "stdin",
+        "voice": "faber-medium",
+        "timeout_s": 30,
+        "rtf_max": 1.0,
+        "command": [
+          "/opt/piper/piper",
+          "--model",
+          "/models/piper/pt_BR-faber-medium.onnx",
+          "--output_file",
+          "{out_wav}"
+        ]
+      },
+      "silencio": {
+        "_observacao": "Bancada: gera silêncio para exercitar fila/cache/rede sem Kokoro/Piper. Ative mudando motor_primario para 'silencio'.",
+        "enabled": false,
+        "modo": "command",
+        "input": "file",
+        "voice": "teste",
+        "timeout_s": 10,
+        "command": [
+          "/usr/bin/python3",
+          "/opt/assistente/scripts/tts_silencio.py",
+          "{text_file}",
+          "{out_wav}"
+        ]
+      }
+    }
+  },
+  "audio": {
+    "modo_padrao": "local",
+    "alsa_device": "default",
+    "aplay": "/usr/bin/aplay",
+    "fila_max": 8,
+    "barge_in": true,
+    "aplay_timeout_s": 60
+  },
+  "servidor": {
+    "host": "0.0.0.0",
+    "port": 8787,
+    "token": "",
+    "max_fila": 8,
+    "timeout_requisicao_s": 180,
+    "retencao_turnos_s": 3600,
+    "max_audio_mb_por_turno": 64
+  },
+  "gatilhos": {
+    "habilitado": true,
+    "espera_min_s": 0.35,
+    "espera_max_s": 20.0,
+    "cooldown_global_s": 5.0,
+    "max_por_resposta": 3,
+    "requer_espera_real": true,
+    "arquivo_frases": "/memoria/config/frases.json",
+    "arquivo_datas": "/memoria/config/datas.json"
+  },
+  "memoria": {
+    "fatos_max_prompt": 4,
+    "fatos_score_minimo": 0.0,
+    "historico_mensagens": 12,
+    "detectar_comandos": true
+  },
+  "logging": {
+    "nivel": "INFO",
+    "arquivo": "/memoria/log/assistente.log",
+    "max_bytes": 5242880,
+    "backups": 3
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "_observacao": "Datas comemorativas em formato mês/dia (sem ano). 'fixas' valem no dia exato; 'periodos' valem do início ao fim, inclusive na virada de ano. O orquestrador só usa isto como gatilho leve durante espera real, nunca como resposta principal. Edite em /memoria/config/datas.json.",
+  "versao": 1,
+  "fixas": [
+    {
+      "mes": 1,
+      "dia": 1,
+      "nome": "Ano Novo",
+      "frases": [
+        "Feliz Ano Novo!",
+        "Começando o ano novo."
+      ]
+    },
+    {
+      "mes": 3,
+      "dia": 8,
+      "nome": "Dia Internacional da Mulher",
+      "frases": [
+        "Feliz Dia das Mulheres.",
+        "Um abraço pelo Dia da Mulher."
+      ]
+    },
+    {
+      "mes": 4,
+      "dia": 21,
+      "nome": "Tiradentes",
+      "frases": [
+        "Hoje é feriado de Tiradentes.",
+        "Dia de Tiradentes."
+      ]
+    },
+    {
+      "mes": 5,
+      "dia": 1,
+      "nome": "Dia do Trabalho",
+      "frases": [
+        "Feliz Dia do Trabalho.",
+        "Hoje é o Dia do Trabalhador."
+      ]
+    },
+    {
+      "mes": 6,
+      "dia": 12,
+      "nome": "Dia dos Namorados",
+      "frases": [
+        "Feliz Dia dos Namorados.",
+        "Hoje é o Dia dos Namorados."
+      ]
+    },
+    {
+      "mes": 7,
+      "dia": 9,
+      "nome": "Revolução Constitucionalista",
+      "frases": [
+        "Hoje é feriado em São Paulo.",
+        "Dia da Revolução Constitucionalista."
+      ]
+    },
+    {
+      "mes": 8,
+      "dia": 11,
+      "nome": "Dia do Estudante",
+      "frases": [
+        "Feliz Dia do Estudante.",
+        "Hoje é o Dia do Estudante."
+      ]
+    },
+    {
+      "mes": 9,
+      "dia": 7,
+      "nome": "Independência do Brasil",
+      "frases": [
+        "Feliz Sete de Setembro.",
+        "Hoje é feriado da Independência."
+      ]
+    },
+    {
+      "mes": 10,
+      "dia": 12,
+      "nome": "Nossa Senhora Aparecida e Dia das Crianças",
+      "frases": [
+        "Feliz Dia das Crianças.",
+        "Hoje é feriado de Nossa Senhora Aparecida."
+      ]
+    },
+    {
+      "mes": 11,
+      "dia": 2,
+      "nome": "Finados",
+      "frases": [
+        "Hoje é Dia de Finados.",
+        "Dia de lembrar quem partiu."
+      ]
+    },
+    {
+      "mes": 11,
+      "dia": 15,
+      "nome": "Proclamação da República",
+      "frases": [
+        "Hoje é feriado da Proclamação da República.",
+        "Feliz Dia da República."
+      ]
+    },
+    {
+      "mes": 11,
+      "dia": 20,
+      "nome": "Dia da Consciência Negra",
+      "frases": [
+        "Hoje é o Dia da Consciência Negra.",
+        "Dia de reflexão e respeito."
+      ]
+    },
+    {
+      "mes": 12,
+      "dia": 24,
+      "nome": "Véspera de Natal",
+      "frases": [
+        "Feliz Véspera de Natal.",
+        "Uma ótima noite de Natal."
+      ]
+    },
+    {
+      "mes": 12,
+      "dia": 25,
+      "nome": "Natal",
+      "frases": [
+        "Feliz Natal!",
+        "Boas festas de Natal."
+      ]
+    },
+    {
+      "mes": 12,
+      "dia": 31,
+      "nome": "Véspera de Ano Novo",
+      "frases": [
+        "Bom fim de ano.",
+        "Já está chegando o Ano Novo."
+      ]
+    }
+  ],
+  "periodos": [
+    {
+      "de": [
+        12,
+        20
+      ],
+      "ate": [
+        1,
+        6
+      ],
+      "nome": "Festas de fim de ano",
+      "frases": [
+        "Boas festas.",
+        "Aproveite as festas de fim de ano."
+      ]
+    },
+    {
+      "de": [
+        6,
+        1
+      ],
+      "ate": [
+        6,
+        30
+      ],
+      "nome": "Mês das Festas Juninas",
+      "frases": [
+        "É mês de festa junina.",
+        "Tempo de festa junina."
+      ]
+    }
+  ],
+  "observacoes": [
+    "Feriados municipais/estaduais devem ser adicionados manualmente em /memoria/config/datas.json.",
+    "Não há cálculo de Páscoa/Carnaval nesta versão: se precisar, adicione em 'fixas' com a data do ano (campo opcional 'ano') ou implemente em Python.",
+    "Mantenha as frases curtas: este gatilho toca no meio do processamento do LLM."
+  ]
+}

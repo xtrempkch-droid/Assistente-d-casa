@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+
+# Build imutável (gerado; não versionar rootfs nem imagem)
+build/rootfs/
+build/out/
+*.squashfs
+
+# Partições de runtime (não entram no repositório)
+/models/
+/memoria/
+
+# Modelos e áudios grandes
+*.gguf
+*.onnx
+*.wav
+*.mp3
+
+# Logs e temporários
+*.log
+*.err
+*.tmp
+.DS_Store
+
+# Sessões locais
+.assistente-bench/

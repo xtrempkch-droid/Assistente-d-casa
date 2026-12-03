@@ -1,0 +1,18 @@
+[Unit]
+Description=Assistente de Casa - init de CPU, montagens e SQLite
+Documentation=file:/opt/assistente/README.md
+After=local-fs.target
+Before=assistente-llama.service assistente.service
+ConditionPathExists=/opt/assistente/scripts/init_cpu_and_mounts.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/assistente/scripts/init_cpu_and_mounts.sh
+TimeoutStartSec=180
+Nice=-10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+
+[Install]
+WantedBy=multi-user.target

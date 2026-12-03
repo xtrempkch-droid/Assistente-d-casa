@@ -1,0 +1,50 @@
+# EXEMPLO - não é habilitado automaticamente pelo build.
+#
+# O Kokoro-82M não tem implementação Python pura (ONNX Runtime exigiria pip).
+# Rode um servidor ONNX local que mantenha o modelo quente e exponha:
+#
+#   POST /v1/audio/speech
+#   {"model":"kokoro","input":"texto","voice":"pf_dora","response_format":"wav"}
+#   -> audio/wav
+#
+# Ajuste ExecStart para o binário/servidor que você instalou em /opt/kokoro.
+# O orquestrador (assistente.service) fala com ele por HTTP em 127.0.0.1:8010.
+#
+# Para habilitar:
+#   sudo cp /opt/assistente/deploy/systemd/assistente-tts.service.example \
+#            /etc/systemd/system/assistente-tts.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now assistente-tts.service
+
+[Unit]
+Description=Kokoro-82M TTS HTTP local (nucleos 8-10) - exemplo
+Documentation=file:/opt/assistente/docs/ARQUITETURA.md
+After=network.target
+
+[Service]
+Type=simple
+User=assistente
+Group=assistente
+# Substitua pelo comando real do seu servidor ONNX/Kokoro.
+# Exemplos de ecossistema: kokoro-onnx server, Kokoro-FastAPI, wrapper C++.
+ExecStart=/opt/kokoro/bin/kokoro-serve --host 127.0.0.1 --port 8010 --voice pf_dora
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+# Núcleos 8-10 exclusivos para síntese, conforme o AGENTS.md.
+CPUAffinity=8-10
+Nice=-2
+IOSchedulingClass=best-effort
+IOSchedulingPriority=3
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/opt/kokoro /models
+# Se o servidor gravar cache de vozes/modelos, libere o caminho:
+# ReadWritePaths=/memoria/tts
+
+[Install]
+WantedBy=multi-user.target

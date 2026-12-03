@@ -1,0 +1,64 @@
+# =============================================================================
+# Assistente de Casa - parâmetros de kernel (x86_64 / JGINYUE X99M-PLUS D3)
+# =============================================================================
+# Este arquivo NÃO é lido pelo kernel: ele documenta a linha de comando usada
+# no GRUB (ver boot/grub.cfg.example). Mantenha os dois em sincronia.
+#
+# Hardware: Xeon E5-2673 v3 = 12 núcleos físicos (0-11) + 12 hyper-threads
+# (12-23). Toda a carga de tempo real é presa aos núcleos físicos 0-11.
+#
+# -----------------------------------------------------------------------------
+# LINHA ATIVA (copie sem o prefixo "linux" para GRUB_CMDLINE_LINUX_DEFAULT)
+# -----------------------------------------------------------------------------
+root=UUID=COLOQUE-O-UUID-DA-PARTICAO-SQUASHFS ro rootfstype=squashfs \
+isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 \
+transparent_hugepage=madvise nowatchdog loglevel=4 quiet
+
+# -----------------------------------------------------------------------------
+# OBSERVAÇÃO SOBRE O NÚCLEO 11 (divergência interna do AGENTS.md)
+# -----------------------------------------------------------------------------
+# O AGENTS.md pede, no mesmo parágrafo, "isolcpus=0-11" e "núcleo 11 fora do
+# isolamento". As duas coisas não podem valer ao mesmo tempo: um CPU em
+# isolcpus sai do balanceamento do scheduler e deixa de ser um bom
+# "housekeeping CPU" para rede, IRQ, ALSA e SQLite.
+#
+# Prevaleceram as funções definidas para o núcleo 11 (SO, rede, SSH, ALSA,
+# SQLite, busca web e orquestrador), portanto isolamos 0-10 e deixamos o 11
+# como CPU de serviço. O orquestrador é fixado explicitamente nele via
+# taskset/systemd (CPUAffinity=11), o que continua valendo mesmo que se opte
+# pela variante literal abaixo.
+#
+# Variante literal do AGENTS.md (NÃO recomendada; o núcleo 11 deixa de ser
+# housekeeping e passa a exigir pinagem explícita de tudo, inclusive IRQs):
+# isolcpus=0-11 nohz_full=0-11 rcu_nocbs=0-11
+
+# -----------------------------------------------------------------------------
+# PARÂMETROS OPCIONAIS (avalie antes de habilitar)
+# -----------------------------------------------------------------------------
+# irqaffinity=11        -> concentra IRQs legacy no núcleo 11. Útil para isolar
+#                          ainda mais 0-10, mas pode saturar o 11 se a NIC tiver
+#                          muitas filas; com IRQ steering (irqbalance) desligado.
+# processor.max_cstate=1 -> reduz latência de wake-up às custas de consumo.
+# intel_iommu=on iommu=pt -> necessário apenas se houver passthrough/VFIO.
+# zswap.enabled=0       -> evita compressão de swap; a memória é DDR3 e o swap
+#                          fica no NVMe (ver /memoria), não use swap agressivo.
+#
+# -----------------------------------------------------------------------------
+# MEMÓRIA E I/O
+# -----------------------------------------------------------------------------
+# - transparent_hugepage=madvise: llama.cpp usa madvise e se beneficia de THP
+#   sem o custo do always.
+# - nowatchdog: remove jitter de watchdog em cargas de 8 threads contínuas.
+#   Se preferir watchdog de hardware, remova e mantenha o serviço systemd.
+# - O root SquashFS é montado somente leitura pelo initramfs; nenhuma alteração
+#   persistente é feita em /. Configuração e dados vivem em /memoria (NVMe).
+#
+# -----------------------------------------------------------------------------
+# CHECKLIST PÓS-BOOT
+# -----------------------------------------------------------------------------
+#   cat /proc/cmdline | tr ' ' '\n' | grep -E 'isolcpus|nohz_full|rcu_nocbs'
+#   cat /sys/devices/system/cpu/isolated      # deve mostrar 0-10
+#   cat /sys/devices/system/cpu/nohz_full     # deve mostrar 0-10
+#   findmnt /memoria                          # ext4, rw, noatime
+#   findmnt /models                           # partição SATA com os .gguf
+#   readlink -f /models/ativo.gguf            # alvo do modelo em uso

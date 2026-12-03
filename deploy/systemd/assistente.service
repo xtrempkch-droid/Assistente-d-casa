@@ -1,0 +1,39 @@
+[Unit]
+Description=Assistente de Casa - orquestrador Python (CPU 11)
+Documentation=file:/opt/assistente/docs/ARQUITETURA.md
+Requires=assistente-init.service
+After=assistente-init.service assistente-llama.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=assistente
+Group=assistente
+Environment=ASSISTENTE_CONFIG=/memoria/config/config.json
+Environment=ASSISTENTE_ESPERAR_LLAMA=1
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/assistente/scripts/start_assistant.sh
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+
+# Núcleo 11: SO, rede, SSH, ALSA, SQLite, busca e orquestrador.
+CPUAffinity=11
+Nice=-2
+LimitNOFILE=8192
+
+# Acesso ao ALSA sem PulseAudio/PipeWire. Não use PrivateDevices=yes:
+# isso esconderia /dev/snd e o aplay falharia.
+DeviceAllow=/dev/snd/ rw
+SupplementaryGroups=audio
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/memoria
+# /models é somente leitura para o orquestrador; TTS HTTP e Piper leem de lá.
+
+[Install]
+WantedBy=multi-user.target

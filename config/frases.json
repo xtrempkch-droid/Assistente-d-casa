@@ -1,0 +1,120 @@
+{
+  "_observacao": "Frases de gatilho. Em produção este arquivo é copiado para /memoria/config/frases.json e pode ser editado a quente (o orquestrador recarrega ao detectar mtime novo). Placeholders: {temperatura}, {descricao}, {hora}, {data}, {evento}, {cidade}. NUNCA deixe uma frase longa: ela toca enquanto o LLM processa. Use acentos corretos: o TTS lê exatamente o que está aqui.",
+  "versao": 1,
+  "saudacoes": {
+    "_uso": "Resposta instantânea (sem LLM) para cumprimentos isolados. Escolhida pela faixa do dia.",
+    "manha": [
+      "Bom dia! Em que posso ajudar?",
+      "Bom dia! O que você precisa?"
+    ],
+    "tarde": [
+      "Boa tarde! Em que posso ajudar?",
+      "Boa tarde! Diga."
+    ],
+    "noite": [
+      "Boa noite! Em que posso ajudar?",
+      "Boa noite! Em que posso ser útil?"
+    ],
+    "madrugada": [
+      "Oi, tudo bem nessa hora? Em que posso ajudar?",
+      "Boa madrugada! Em que posso ajudar?"
+    ],
+    "generica": [
+      "Oi! Em que posso ajudar?",
+      "Olá! Em que posso ajudar?"
+    ]
+  },
+  "curtas": {
+    "_uso": "Confirmações imediatas para comandos (guardar fato, esquecer, etc.). Não marcam espera.",
+    "cooldown_s": 20,
+    "sem_repeticao": 4,
+    "frases": [
+      "Certo.",
+      "Anotado.",
+      "Claro.",
+      "Pode deixar.",
+      "Feito."
+    ]
+  },
+  "espera": {
+    "_uso": "Gatilho genérico, apenas quando já existe espera real (busca web/reasoning). Deve soar natural, não como desculpa.",
+    "cooldown_s": 40,
+    "sem_repeticao": 10,
+    "frases": [
+      "Deixa eu ver isso.",
+      "Um instante, estou conferindo.",
+      "Vou checar rapidinho.",
+      "Só um momento.",
+      "Deixa comigo, já te respondo.",
+      "Estou olhando aqui.",
+      "Calma, já descubro.",
+      "Um segundo, por favor."
+    ]
+  },
+  "hora": {
+    "_uso": "Saudação contextual de acordo com a faixa do dia. Baixa prioridade: só entra se a espera passar de espera_min_s e o cooldown permitir.",
+    "cooldown_s": 1800,
+    "sem_repeticao": 8,
+    "faixas": {
+      "madrugada": [
+        0,
+        5
+      ],
+      "manha": [
+        5,
+        12
+      ],
+      "tarde": [
+        12,
+        18
+      ],
+      "noite": [
+        18,
+        24
+      ]
+    },
+    "frases": {
+      "madrugada": [
+        "Boa madrugada. Um instante.",
+        "Ainda acordado? Já vou ver.",
+        "Tudo bem nessa hora? Um momento."
+      ],
+      "manha": [
+        "Bom dia. Já te respondo.",
+        "Bom dia! Deixa eu conferir.",
+        "Bom dia, um instante."
+      ],
+      "tarde": [
+        "Boa tarde. Um momento.",
+        "Boa tarde! Já vejo isso.",
+        "Boa tarde, deixa comigo."
+      ],
+      "noite": [
+        "Boa noite. Já te respondo.",
+        "Boa noite! Um instante.",
+        "Boa noite, deixa eu ver."
+      ]
+    }
+  },
+  "clima": {
+    "_uso": "Gatilho contextual de clima. Só dispara se houver cache válido do Open-Meteo e espera real. Placeholders preenchidos por weather.descrever_em_cache().",
+    "cooldown_s": 3600,
+    "sem_repeticao": 6,
+    "frases": [
+      "Aqui em {cidade} está {temperatura} graus e {descricao}. Já te respondo.",
+      "Enquanto isso: {temperatura} graus por aqui, {descricao}.",
+      "Deixa eu ver. Lá fora está {descricao}, {temperatura} graus.",
+      "Um instante. O tempo agora: {descricao}, {temperatura} graus."
+    ]
+  },
+  "datas": {
+    "_uso": "Gatilho de data comemorativa. O evento vem de datas.json; combine com moderação (no máximo uma vez por dia).",
+    "cooldown_s": 86400,
+    "sem_repeticao": 3,
+    "frases": [
+      "Hoje é {data}, {evento}. Já te respondo.",
+      "Por falar nisso, hoje é {evento}. Um instante.",
+      "Aproveitando: {evento} hoje. Já vejo sua pergunta."
+    ]
+  }
+}

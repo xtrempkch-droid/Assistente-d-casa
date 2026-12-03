@@ -1,0 +1,29 @@
+# =============================================================================
+# /etc/fstab do sistema imutável do Assistente de Casa
+# =============================================================================
+# Regras:
+#   - /        : SquashFS somente leitura (montado pelo initramfs; a entrada
+#                abaixo documenta a intenção e serve de fallback).
+#   - /models  : SSD SATA, ext4. Contém os .gguf e o binário llama-server.
+#                Montado rw para permitir a troca atômica do modelo via SSH.
+#                nosuid,nodev (sem noexec: o llama-server é executado daqui).
+#   - /memoria : SSD NVMe, ext4 rw, noatime. Banco SQLite, áudios, cache e
+#                os JSON editáveis. noexec/nosuid/nodev: é dado, não código.
+#   - /var/tmp : tmpfs, pois / é imutável e alguns programas precisam de tmp.
+#   - swap     : desabilitado (16 GB DDR3; swap em NVMe só geraria latência).
+#
+# Use `blkid` para obter os UUIDs e substitua os placeholders.
+# =============================================================================
+
+UUID=UUID_SQUASHFS   /          squashfs  ro,noatime,nosuid,nodev            0 0
+UUID=UUID_BOOT       /boot      ext4      ro,noatime,nosuid,nodev            0 2
+UUID=UUID_MODELS     /models    ext4      rw,noatime,nosuid,nodev            0 2
+UUID=UUID_MEMORIA    /memoria   ext4      rw,noatime,nodiratime,nosuid,nodev,noexec 0 2
+tmpfs                /var/tmp   tmpfs     rw,nosuid,nodev,noatime,size=256M   0 0
+tmpfs                /tmp       tmpfs     rw,nosuid,nodev,noatime,size=256M   0 0
+
+# Opcional em NVMe com TRIM habilitado:
+# UUID=UUID_MEMORIA   /memoria   ext4  rw,noatime,nodiratime,discard=async,nosuid,nodev,noexec 0 2
+#
+# Nunca use `defaults` em /memoria: `relatime` ainda gera escrita de inode a
+# cada leitura; `noatime` reduz I/O e desgaste do SSD.

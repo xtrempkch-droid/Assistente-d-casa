@@ -1,0 +1,40 @@
+[Unit]
+Description=llama.cpp server (nucleos fisicos 0-7)
+Documentation=file:/opt/assistente/docs/ARQUITETURA.md
+Requires=assistente-init.service
+After=assistente-init.service
+ConditionPathExists=/models/ativo.gguf
+
+[Service]
+Type=simple
+User=assistente
+Group=assistente
+Environment=ASSISTENTE_CONFIG=/memoria/config/config.json
+Environment=ASSISTENTE_MODELOS=/models
+ExecStart=/opt/assistente/scripts/start_llama_server.sh
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+
+# Topologia de nucleos do AGENTS.md.
+CPUAffinity=0-7
+Nice=-5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=2
+OOMScoreAdjust=-500
+
+# --mlock precisa de memlock ilimitado; 16 GB DDR3 para um modelo 3B Q4.
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+LimitCORE=0
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/models
+# O script grava /memoria/log/llama.ultimo.err; o journald guarda stdout.
+ReadWritePaths=/memoria/log
+
+[Install]
+WantedBy=multi-user.target
