@@ -16,6 +16,10 @@ documentação/placeholder; o conteúdo real não entra no Git.
 │   ├── config.json         # cópia editável de config/config.json
 │   ├── frases.json         # gatilhos (editável a quente)
 │   └── datas.json          # datas comemorativas (editável a quente)
+├── etc/
+│   └── ssh/
+│       ├── ssh_host_ed25519_key       # host key (root 0600)
+│       └── authorized_keys/assistente # chaves públicas (root 0644)
 ├── audio/
 │   ├── ab/abcdef....wav    # cache de TTS por hash
 │   └── turnos/<id>/0000.wav # áudios servidos por HTTP (retenção curta)
@@ -33,6 +37,7 @@ documentação/placeholder; o conteúdo real não entra no Git.
 /memoria                  root:root       0755
 /memoria/{db,audio,cache,log,tmp,config}  assistente:assistente 0750
 config/*.json             assistente:assistente 0640
+/memoria/etc/ssh          root:root       0755 (chaves 0600; authorized_keys 0644)
 ```
 
 O script `scripts/init_cpu_and_mounts.sh` cria a árvore e copia os JSON

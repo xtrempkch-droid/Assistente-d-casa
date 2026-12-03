@@ -10,7 +10,7 @@
 # -----------------------------------------------------------------------------
 # LINHA ATIVA (copie sem o prefixo "linux" para GRUB_CMDLINE_LINUX_DEFAULT)
 # -----------------------------------------------------------------------------
-root=UUID=COLOQUE-O-UUID-DA-PARTICAO-SQUASHFS ro rootfstype=squashfs \
+root=PARTUUID=COLOQUE-O-PARTUUID-DA-PARTICAO-SQUASHFS ro rootfstype=squashfs \
 isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 \
 transparent_hugepage=madvise nowatchdog loglevel=4 quiet
 

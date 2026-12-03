@@ -42,7 +42,7 @@ import urllib.request
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .config import Config
 from .db import Database, agora_epoch
@@ -85,9 +85,10 @@ class SintetizadorTTS:
         self._afinidade = str(cfg.get("tts.cpu_affinity", "") or "")
         self._engines = self._carregar_motores()
         self._sinteses = 0
+        self._disponibilidade: Dict[str, Tuple[float, bool]] = {}
         if self._engines:
             self.log.info(
-                "TTS disponível: %s",
+                "motores TTS configurados: %s",
                 ", ".join("%s(%s)" % (e["nome"], e["modo"]) for e in self._engines),
             )
         else:
@@ -160,6 +161,9 @@ class SintetizadorTTS:
         tentativas: List[AudioPronto] = []
         vencedor: Optional[AudioPronto] = None
         for motor in self._engines:
+            if not self._motor_pronto(motor):
+                self.log.debug("TTS %s indisponível; pulando", motor["nome"])
+                continue
             try:
                 pronto = self._renderizar(motor, texto, voz)
             except ErroTTS as exc:
@@ -194,6 +198,38 @@ class SintetizadorTTS:
         if self._sinteses % 200 == 0:
             self.limpar_cache()
         return vencedor
+
+    # -- disponibilidade ---------------------------------------------------
+    def _motor_pronto(self, motor: Dict[str, Any], ttl: float = 10.0) -> bool:
+        """Checagem rápida para não esperar 30 s de timeout por frase.
+
+        HTTP: conexão TCP em 0,6 s (o serviço pode estar subindo; tenta de novo
+        depois). Comando: o executável existe? O resultado fica em cache por
+        `ttl` segundos para não repetir a checagem a cada frase.
+        """
+        agora = time.monotonic()
+        cache = self._disponibilidade.get(motor["nome"])
+        if cache is not None and agora - cache[0] < ttl:
+            return cache[1]
+
+        pronto = False
+        if motor["modo"] == "http":
+            try:
+                partes = urllib.parse.urlsplit(motor["url"])
+                host = partes.hostname or "127.0.0.1"
+                porta = partes.port or (443 if partes.scheme == "https" else 80)
+                with socket.create_connection((host, porta), timeout=0.6):
+                    pronto = True
+            except OSError:
+                pronto = False
+        else:
+            comando = motor.get("comando") or []
+            alvo = str(comando[0]) if comando else ""
+            pronto = bool(alvo) and (
+                Path(alvo).exists() or shutil.which(alvo) is not None
+            )
+        self._disponibilidade[motor["nome"]] = (agora, pronto)
+        return pronto
 
     # -- cache -------------------------------------------------------------
     def _voz_efetiva(self, motor: Dict[str, Any], voz: Optional[str]) -> str:

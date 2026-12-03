@@ -3,19 +3,21 @@
 # Copie/adapte para /etc/grub.d/40_custom e rode `update-grub`.
 #
 # Substitua:
-#   UUID_SQUASHFS -> partição SATA onde vive o squashfs (blkid)
-#   UUID_BOOT     -> partição /boot (kernel + initramfs, se separada)
+#   PARTUUID_SQUASHFS -> partição SATA do squashfs (blkid -s PARTUUID)
+#   UUID_BOOT         -> partição /boot (ext4, kernel + initramfs)
 # =============================================================================
 
 menuentry "Assistente de Casa (imutavel)" --class linux --class gnu-linux {
     search --no-floppy --fs-uuid --set=root UUID_BOOT
-    linux  /vmlinuz root=UUID=UUID_SQUASHFS ro rootfstype=squashfs \
+    linux  /vmlinuz root=PARTUUID=PARTUUID_SQUASHFS ro rootfstype=squashfs \
            isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 \
            transparent_hugepage=madvise nowatchdog loglevel=4 quiet
     initrd /initrd.img
 }
 
-# Observação: se o seu initramfs não suportar squashfs, gere-o com
-#   MODULES="squashfs overlay" e rode `update-initramfs -u`.
+# Observação: se o seu initramfs não suportar squashfs, adicione o módulo
+#   echo squashfs >> /etc/initramfs-tools/modules
+#   update-initramfs -u -k all
+# NÃO use MODULES="squashfs": isso substitui o "most" e pode excluir ahci/nvme.
 # Para inspecionar a linha efetiva depois do boot:
 #   cat /proc/cmdline

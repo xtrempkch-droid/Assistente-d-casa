@@ -1,0 +1,3 @@
+# Permite ao usuário de manutenção trocar o modelo sem shell root amplo.
+# O script valida GGUF, copia, troca o symlink e reinicia o serviço.
+assistente ALL=(root) NOPASSWD: /opt/assistente/scripts/swap_gguf.sh

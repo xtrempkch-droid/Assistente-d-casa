@@ -155,7 +155,10 @@ criar_diretorios() {
         install -d -m 0750 "${dono[@]}" "$MEMORIA/$d"
     done
     install -d -m 0750 "${dono[@]}" "$MEMORIA/audio" "$MEMORIA/tmp"
-    log "árvore criada: $MEMORIA/{db,audio,cache,log,tmp,config}"
+    # Chaves SSH persistentes (o root é imutável; /etc não é gravável).
+    install -d -m 0755 "$MEMORIA/etc" "$MEMORIA/etc/ssh" \
+        "$MEMORIA/etc/ssh/authorized_keys"
+    log "árvore criada: $MEMORIA/{db,audio,cache,log,tmp,config,etc/ssh}"
 }
 
 # -----------------------------------------------------------------------------

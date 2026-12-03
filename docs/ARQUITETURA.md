@@ -41,13 +41,32 @@ aplica isso no boot e também ajusta THP para `madvise`.
 ## 3. Discos e imutabilidade
 
 ```
-SATA 250 GB
-├── /               SquashFS ro (initramfs monta)
-├── /boot           ext4 ro
-└── /models         ext4 rw, noatime, nosuid, nodev
+SATA 250 GB (GPT)
+├── p1  bios_grub   1 MiB      (GRUB BIOS)
+├── p2  ESP         512 MiB    (FAT32, GRUB UEFI removível)
+├── p3  /boot       1 GiB      ext4 ro
+├── p4  /           SquashFS   ro (initramfs monta via root=PARTUUID)
+└── p5  /models     resto      ext4 rw, noatime, nosuid, nodev
 NVMe
-└── /memoria        ext4 rw, noatime, nodiratime, nosuid, nodev, noexec
+└── p1  /memoria    disco      ext4 rw, noatime, nodiratime, nosuid, nodev, noexec
 ```
+
+O `fstab` da imagem usa `PARTLABEL=boot/models/memoria`, não UUID: o mesmo
+SquashFS serve para qualquer máquina, e o instalador grava os nomes das
+partições. O `grub.cfg` gerado no disco usa o **PARTUUID** da partição raiz:
+SquashFS não tem UUID de filesystem, e o PARTUUID não muda ao regravar a
+imagem.
+
+Como `/etc` é somente leitura:
+
+- `/var` é tmpfs e o journald é `Storage=volatile` (`journalctl -b`);
+- logs da aplicação vão para `/memoria/log`;
+- chaves de host SSH e `authorized_keys` ficam em `/memoria/etc/ssh`
+  (`assistente-hostkeys.service` roda antes de `ssh.service`);
+- `/etc/machine-id` é gravado vazio; o systemd usa id transitório.
+
+O passo a passo de instalação (Debian existente e pendrive imutável) está em
+[INSTALACAO.md](./INSTALACAO.md).
 
 - O SquashFS é gerado por `build/build_squashfs.sh`; o overlay contém units
   systemd e `/etc` (ALSA/SSH/sysctl). Nenhum dado de runtime entra na imagem.
@@ -272,7 +291,8 @@ POST /v1/ask
 ## 14. Segurança
 
 - SSH: somente Ed25519, `PermitRootLogin no`, `AllowUsers assistente`; sudo
-  restrito a `swap_gguf.sh` (ver `deploy/etc/ssh/...`).
+  restrito a `swap_gguf.sh` (ver `deploy/etc/ssh/...`). Host keys e
+  `authorized_keys` ficam em `/memoria/etc/ssh`, fora da raiz imutável.
 - Serviço systemd: usuário sem privilégios, `ProtectSystem=strict`,
   `NoNewPrivileges`, escrita apenas em `/memoria`, acesso a `/dev/snd`.
 - `/models` e `/memoria`: `nosuid,nodev`; `/memoria` também `noexec`.

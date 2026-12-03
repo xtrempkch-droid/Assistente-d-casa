@@ -21,7 +21,7 @@ remotos pela rede local.
 | Hyper-threads 12–23 | Fora da carga de tempo real |
 | `/` (SATA) | SquashFS somente leitura; `/opt/assistente` é o código |
 | `/models` (SATA) | `.gguf`, symlink `ativo.gguf`, `llama-server`, modelos Piper |
-| `/memoria` (NVMe) | SQLite WAL+FTS5, áudios, cache, logs e JSON editáveis |
+| `/memoria` (NVMe) | SQLite WAL+FTS5, áudios, cache, logs, JSON e chaves SSH |
 
 Kernel: `isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10` (ver a observação sobre
 o núcleo 11 em [boot/cmdline.txt](./boot/cmdline.txt)). O núcleo 11 fica como
@@ -49,12 +49,14 @@ AGENTS.md.
 │   ├── schema.sql             # SQLite WAL + FTS5 (idempotente)
 │   └── seed.sql               # fatos de exemplo (opcional)
 ├── deploy/
-│   ├── systemd/               # assistente-init, assistente-llama, assistente
-│   ├── etc/                   # asound.conf, sshd, sysctl
+│   ├── systemd/               # init, llama, orquestrador, hostkeys, TTS (exemplo)
+│   ├── etc/                   # asound.conf, sshd, sysctl, journald
+│   ├── install/               # instalador Debian e imagem de pendrive
 │   ├── models/README.md       # layout da partição /models
 │   └── memoria/README.md      # layout/permissões/backup de /memoria
 ├── docs/
 │   ├── ARQUITETURA.md         # decisões e fluxo completo
+│   ├── INSTALACAO.md          # máquina real: Debian ou pendrive imutável
 │   ├── BANCADA.md             # teste de bancada passo a passo
 │   ├── TROCA_GGUF.md          # a única manutenção rotineira
 │   └── AUDIO_REDE.md          # protocolo NDJSON e áudio remoto
@@ -70,6 +72,7 @@ AGENTS.md.
 │   ├── bench.sh               # latência ponta a ponta
 │   ├── healthcheck.sh         # /v1/health para cron/monitoração
 │   ├── backup_memoria.sh      # snapshot SQLite + JSONs
+│   ├── ensure_ssh_hostkeys.sh # host keys persistentes em /memoria
 │   ├── check_audio.sh         # teste ALSA (tom 440 Hz)
 │   └── fake_llama.py          # llama.cpp falso para bancada
 └── terminals/
@@ -143,11 +146,34 @@ está em [docs/BANCADA.md](./docs/BANCADA.md).
 
 ## Produção
 
+Há dois caminhos, detalhados em [docs/INSTALACAO.md](./docs/INSTALACAO.md):
+
+**A. Debian 12 já instalado** (mais rápido, root ext4):
+
 ```bash
-# copie o repositório para a máquina e instale a imagem conforme build/README.md
-sudo ./scripts/init_cpu_and_mounts.sh --seed
-sudo systemctl enable --now assistente-llama.service assistente.service
+sudo ./deploy/install/instalar_no_debian.sh \
+  --memoria-dev /dev/nvme0n1 \
+  --ssh-key-arquivo /root/id_ed25519.pub
+sudo reboot
+```
+
+**B. Sistema imutável em pendrive** (root SquashFS, como no AGENTS.md):
+
+```bash
+sudo ./deploy/install/preparar_rootfs.sh
+sudo ./build/build_squashfs.sh --fstab=partlabel
+sudo ./deploy/install/criar_usb_instalador.sh --tamanho 6G
+sudo dd if=build/out/assistente-instalador.img of=/dev/sdX \
+     bs=8M status=progress conv=fsync
+```
+
+O pendrive abre o instalador no `tty1`, particiona o SATA (bios_grub, ESP,
+/boot, raiz SquashFS, /models) e o NVMe (/memoria), instala GRUB UEFI+BIOS e
+configura o SSH. Depois do primeiro boot:
+
+```bash
 curl -s http://127.0.0.1:8787/v1/health
+systemctl status assistente-llama assistente --no-pager
 ```
 
 O root SquashFS é montado somente leitura; configuração e dados ficam em
@@ -195,6 +221,7 @@ gatilhos, SSE do llama.cpp, RTF/cache de TTS, fila ALSA e validação de turnos.
 ## Documentação
 
 - [Arquitetura e decisões](./docs/ARQUITETURA.md)
+- [Instalação em máquina real](./docs/INSTALACAO.md)
 - [Teste de bancada](./docs/BANCADA.md)
 - [Troca de .gguf via SSH](./docs/TROCA_GGUF.md)
 - [Áudio local e rede](./docs/AUDIO_REDE.md)

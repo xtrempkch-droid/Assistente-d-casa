@@ -34,6 +34,11 @@ except Exception:
 PY
 )"
 
+if [[ "$ESPERAR_LLAMA" == "1" && ! -r "${ASSISTENTE_MODELOS:-/models}/ativo.gguf" ]]; then
+    log "modelo ausente em ${ASSISTENTE_MODELOS:-/models}/ativo.gguf; não vou aguardar o llama.cpp"
+    ESPERAR_LLAMA=0
+fi
+
 if [[ "$ESPERAR_LLAMA" == "1" ]] && ! command -v curl >/dev/null 2>&1; then
     log "AVISO: curl ausente; não é possível aguardar o llama.cpp"
     ESPERAR_LLAMA=0

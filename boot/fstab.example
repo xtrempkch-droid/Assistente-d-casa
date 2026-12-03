@@ -12,10 +12,11 @@
 #   - /var/tmp : tmpfs, pois / é imutável e alguns programas precisam de tmp.
 #   - swap     : desabilitado (16 GB DDR3; swap em NVMe só geraria latência).
 #
-# Use `blkid` para obter os UUIDs e substitua os placeholders.
+# Use `blkid` para obter os UUIDs/PARTUUIDs e substitua os placeholders.
+# SquashFS NÃO tem UUID de filesystem: use o PARTUUID da partição (blkid -s PARTUUID).
 # =============================================================================
 
-UUID=UUID_SQUASHFS   /          squashfs  ro,noatime,nosuid,nodev            0 0
+PARTUUID=PARTUUID_SQUASHFS  /   squashfs  ro,noatime,nosuid,nodev   0 0
 UUID=UUID_BOOT       /boot      ext4      ro,noatime,nosuid,nodev            0 2
 UUID=UUID_MODELS     /models    ext4      rw,noatime,nosuid,nodev            0 2
 UUID=UUID_MEMORIA    /memoria   ext4      rw,noatime,nodiratime,nosuid,nodev,noexec 0 2

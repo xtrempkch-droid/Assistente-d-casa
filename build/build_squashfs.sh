@@ -11,7 +11,13 @@
 # compõe rootfs + overlay + código do repositório e gera o .squashfs.
 #
 # Uso:
-#   sudo ./build_squashfs.sh [saida.squashfs] [--fstab]
+#   sudo ./build_squashfs.sh [saida.squashfs] [--fstab=partlabel|uuid|nenhum]
+#   sudo ./build_squashfs.sh [saida.squashfs] [--fstab]      # compat: uuid
+#
+# --fstab=partlabel (padrão) grava deploy/install/fstab.squashfs: é o modo do
+# sistema instalado em disco, com /boot, /models e /memoria por PARTLABEL.
+# --fstab=uuid usa boot/fstab.example (placeholders; para inspeção manual).
+# --fstab=nenhum não grava /etc/fstab (boot de bancada).
 # =============================================================================
 set -euo pipefail
 IFS=$'\n\t'
@@ -20,12 +26,13 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOTFS="$REPO/build/rootfs"
 OVERLAY="$REPO/build/overlay"
 SAIDA=""
-COM_FSTAB=0
+FSTAB_MODO="partlabel"
 
 for arg in "$@"; do
     case "$arg" in
-        --fstab) COM_FSTAB=1 ;;
-        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --fstab) FSTAB_MODO="uuid" ;;
+        --fstab=*) FSTAB_MODO="${arg#*=}" ;;
+        -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) SAIDA="$arg" ;;
     esac
 done
@@ -33,6 +40,11 @@ SAIDA="${SAIDA:-$REPO/build/out/assistente-root.squashfs}"
 
 log(){ printf '[build %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 morrer(){ printf '[build %s] ERRO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
+
+case "$FSTAB_MODO" in
+    partlabel|uuid|nenhum) ;;
+    *) morrer "valor inválido para --fstab: $FSTAB_MODO (use partlabel, uuid ou nenhum)" ;;
+esac
 
 command -v mksquashfs >/dev/null 2>&1 || morrer "mksquashfs ausente (apt install squashfs-tools)"
 [[ -d "$ROOTFS" ]] || morrer "rootfs ausente: $ROOTFS (ver build/README.md)"
@@ -54,7 +66,8 @@ find "$ESTAGIO" -name '.keep' -delete
 log "instalando código e configuração em /opt/assistente"
 install -d -m 0755 "$ESTAGIO/opt/assistente"
 cp -a "$REPO/orchestrator" "$REPO/db" "$REPO/scripts" "$REPO/config" \
-      "$REPO/docs" "$REPO/terminals" "$REPO/AGENTS.md" "$REPO/README.md" \
+      "$REPO/docs" "$REPO/terminals" "$REPO/deploy" \
+      "$REPO/AGENTS.md" "$REPO/README.md" \
       "$ESTAGIO/opt/assistente/"
 find "$ESTAGIO/opt/assistente" -type d -name '__pycache__' -prune -exec rm -rf {} +
 find "$ESTAGIO/opt/assistente" -type f -name '*.pyc' -delete
@@ -62,25 +75,46 @@ chmod 0755 "$ESTAGIO/opt/assistente/scripts/"*.sh
 
 log "instalando units systemd e arquivos de /etc"
 install -d -m 0755 "$ESTAGIO/etc/systemd/system"
-cp -a "$REPO/deploy/systemd/." "$ESTAGIO/etc/systemd/system/"
+find "$REPO/deploy/systemd" -maxdepth 1 -type f -name '*.service' \
+    -exec install -m 0644 {} "$ESTAGIO/etc/systemd/system/" \;
 cp -a "$REPO/deploy/etc/." "$ESTAGIO/etc/"
+# O Git não preserva 0440; o sudo exige modo correto no sudoers.
+if [[ -d "$ESTAGIO/etc/sudoers.d" ]]; then
+    chmod 0750 "$ESTAGIO/etc/sudoers.d"
+    chmod 0440 "$ESTAGIO/etc/sudoers.d/assistente-gguf" 2>/dev/null || true
+fi
 install -d -m 0755 "$ESTAGIO/etc/systemd/system/multi-user.target.wants"
-for unit in assistente-init.service assistente-llama.service assistente.service; do
+for unit in assistente-init.service assistente-llama.service \
+            assistente.service assistente-hostkeys.service; do
     ln -sfn "/etc/systemd/system/$unit" \
         "$ESTAGIO/etc/systemd/system/multi-user.target.wants/$unit"
 done
 
-if [[ "$COM_FSTAB" -eq 1 ]]; then
-    install -m 0644 "$REPO/boot/fstab.example" "$ESTAGIO/etc/fstab"
-    log "AVISO: /etc/fstab copiado com UUIDs placeholder; edite antes do boot"
-fi
-
-# Garante que dados persistentes nunca entrem na imagem.
+# Dados persistentes nunca entram na imagem; só os pontos de montagem vazios.
 for proibido in memoria models; do
-    if [[ -e "$ESTAGIO/$proibido" ]]; then
-        morrer "$ESTAGIO/$proibido existe; remova do rootfs (dados vão em partições separadas)"
+    if [[ -d "$ESTAGIO/$proibido" && -n "$(ls -A "$ESTAGIO/$proibido" 2>/dev/null)" ]]; then
+        morrer "$ESTAGIO/$proibido não está vazio; dados vão em partições separadas"
     fi
 done
+install -d -m 0755 "$ESTAGIO/memoria" "$ESTAGIO/models"
+
+case "$FSTAB_MODO" in
+    partlabel)
+        install -m 0644 "$REPO/deploy/install/fstab.squashfs" "$ESTAGIO/etc/fstab"
+        log "/etc/fstab: PARTLABEL=boot/models/memoria (modo instalado)"
+        ;;
+    uuid)
+        install -m 0644 "$REPO/boot/fstab.example" "$ESTAGIO/etc/fstab"
+        log "AVISO: /etc/fstab com UUIDs placeholder; edite antes do boot"
+        ;;
+    nenhum)
+        log "sem /etc/fstab (modo bancada)"
+        ;;
+esac
+
+# /etc é somente leitura: machine-id vazio faz o systemd usar id transitório.
+: > "$ESTAGIO/etc/machine-id"
+chmod 0444 "$ESTAGIO/etc/machine-id"
 
 mkdir -p "$(dirname "$SAIDA")"
 log "gerando $SAIDA"
@@ -90,4 +124,4 @@ mksquashfs "$ESTAGIO" "$SAIDA" \
 
 log "imagem: $SAIDA ($(du -h "$SAIDA" | cut -f1))"
 log "sha256: $(sha256sum "$SAIDA" | awk '{print $1}')"
-log "próximo passo: copiar para a partição de boot e configurar GRUB (boot/grub.cfg.example)"
+log "próximo passo: deploy/install/criar_usb_instalador.sh (pendrive) ou instalar_em_disco.sh"

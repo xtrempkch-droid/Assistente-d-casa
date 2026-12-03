@@ -1,0 +1,15 @@
+[Unit]
+Description=Chaves SSH persistentes em /memoria (root imutavel)
+Documentation=file:/opt/assistente/docs/INSTALACAO.md
+Requires=assistente-init.service
+After=assistente-init.service
+Before=ssh.service
+ConditionPathExists=/opt/assistente/scripts/ensure_ssh_hostkeys.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/assistente/scripts/ensure_ssh_hostkeys.sh
+
+[Install]
+WantedBy=multi-user.target
