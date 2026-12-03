@@ -211,6 +211,14 @@ mkdir -p "$(dirname "$SAIDA")"
 if [[ -e "$SAIDA" ]]; then
     morrer "$SAIDA já existe; remova ou use --saida com outro nome"
 fi
+# Espaço em disco: a imagem é esparsa, mas o conteúdo (live + squashfs) ocupa
+# espaço real. Sem esta checagem o build morre no meio do debootstrap em um
+# runner ou VM pequena.
+DIR_SAIDA="$(dirname "$SAIDA")"
+LIVRE_MIB=$(df -Pm "$DIR_SAIDA" | awk 'NR==2 {print $4}')
+(( LIVRE_MIB >= TAM_MIB + 2048 )) || morrer \
+    "espaço insuficiente em $DIR_SAIDA: ${LIVRE_MIB} MiB livres, precisa ~$((TAM_MIB + 2048)) MiB (imagem $TAM_MIB MiB + squashfs/rootfs)"
+
 log "criando imagem esparsa de $TAMANHO em $SAIDA"
 truncate -s "$TAMANHO" "$SAIDA"
 

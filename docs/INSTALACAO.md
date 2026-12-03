@@ -227,22 +227,60 @@ propósito**. O SSH é obrigatório e a chave é embutida no instalador.
    - instala GRUB UEFI (removível) + BIOS;
    - valida GPT, FAT32, ext4, GRUB, chave, SquashFS, units, fstab e sudoers;
    - testa o cálculo de particionamento em um disco em branco (dry-run);
-   - comprime com zstd e gera `SHA256SUMS`/`METADADOS.txt`.
+   - comprime com zstd, fatia acima de 1,5 GiB e gera
+     `SHA256SUMS`/`METADADOS.txt`.
 
 **Baixar e gravar:**
+
+O artifact/release traz `juntar_imagem.sh`, `SHA256SUMS` e `METADADOS.txt`.
+O script junta as partes (quando existirem), confere os hashes e descomprime:
 
 ```bash
 # artifact "assistente-instalador" (retenção de 14 dias)
 unzip assistente-instalador.zip
-sha256sum -c SHA256SUMS
-zstd -d assistente-instalador.img.zst -o assistente-instalador.img
+chmod +x juntar_imagem.sh
+./juntar_imagem.sh                 # valida e gera assistente-instalador.img
+
 lsblk -o NAME,SIZE,MODEL,TRAN
 sudo dd if=assistente-instalador.img of=/dev/sdX bs=8M status=progress conv=fsync
 sync
 ```
 
+Equivalente manual (sem o script):
+
+```bash
+cat assistente-instalador.img.zst.parte-* > assistente-instalador.img.zst   # se houver partes
+sha256sum -c SHA256SUMS
+zstd -d assistente-instalador.img.zst -o assistente-instalador.img
+```
+
 Em tags `v*` (ex.: `git tag v1.0.0 && git push origin v1.0.0`) a imagem também
 vai para a Release, com checksums e metadados.
+
+### Limites do GitHub
+
+| Limite | Valor | Como o projeto lida |
+|---|---|---|
+| **Asset de Release** | **2 GiB por arquivo** | acima de 1,5 GiB a imagem é fatiada em `.parte-00`, `.parte-01`...; `juntar_imagem.sh` remonta |
+| Assets por Release | 1000 | 6 GiB fatiados = ~5 partes |
+| Arquivo no Git | aviso > 50 MiB, **bloqueio > 100 MiB** | a imagem nunca é commitada (`build/out/` e `/.ci/` no `.gitignore`) |
+| Artifact do Actions | retenção 14 dias | conta no armazenamento do plano em repo **privado**; repo público é grátis |
+| Disco do runner | ~14 GB livres após limpeza | `--tamanho` acima de `10G` pode falhar; o script aborta se faltar espaço |
+| Tempo de job | `timeout-minutes: 90` | build típico: 15–25 min |
+
+Três pontos que costumam confundir:
+
+1. **`--tamanho` não é o tamanho do download.** A imagem é *esparsa*: 6 GiB com
+   ~1 GB de conteúdo real comprime para poucas centenas de MB, porque os zeros
+   viram nada no zstd. Medido aqui: 6 GiB com 40 MB de dados → **42 MB** de
+   `.img.zst`. O que pesa é o conteúdo do live + SquashFS, não o tamanho
+   declarado.
+2. **Artifact não tem o limite de 2 GiB do Release**, mas baixar 6 GiB pelo
+   navegador é sofrível. Por isso o artifact usa o mesmo pacote do Release.
+3. **Repo privado consome cota.** O plano Free dá 500 MB de armazenamento de
+   Actions; um artifact de 600 MB estoura. Se o repositório for privado e você
+   não precisa reter a imagem, baixe e apague o artifact (ou reduza a
+   `retention-days`). Em repositório público, Actions e artifacts são grátis.
 
 > A imagem **não** contém o LLM. Depois de instalar, entre por SSH e rode
 > `sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo.gguf`

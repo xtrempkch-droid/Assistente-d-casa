@@ -176,12 +176,17 @@ A forma recomendada é deixar o GitHub Actions construir a imagem:
 
 1. cadastre a variável `SSH_PUBLIC_KEY` (sua chave **pública** Ed25519);
 2. Actions → **Instalador USB** → `Run workflow`;
-3. baixe o artifact `assistente-instalador`, confira o `SHA256SUMS` e grave:
+3. baixe o artifact `assistente-instalador` e grave:
 
 ```bash
-zstd -d assistente-instalador.img.zst -o assistente-instalador.img
+unzip assistente-instalador.zip
+chmod +x juntar_imagem.sh && ./juntar_imagem.sh   # valida hashes, junta partes
 sudo dd if=assistente-instalador.img of=/dev/sdX bs=8M status=progress conv=fsync
 ```
+
+O GitHub Releases limita cada arquivo a 2 GiB; acima de 1,5 GiB a imagem vem
+fatiada (`.parte-00`, `.parte-01`...) e o `juntar_imagem.sh` remonta. Detalhes
+em [docs/INSTALACAO.md](./docs/INSTALACAO.md) §3.0, "Limites do GitHub".
 
 O build local continua disponível:
 

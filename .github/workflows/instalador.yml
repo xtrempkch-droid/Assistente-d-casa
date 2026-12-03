@@ -169,7 +169,7 @@ jobs:
             --ssh-key-arquivo "$RUNNER_TEMP/chave.pub" \
             --dry-run | tee "$ASSISTENTE_OUT/particionamento.log"
 
-      - name: Comprimir e gerar checksums
+      - name: Empacotar para distribuição (zstd + partes)
         env:
           PERFIL_CPU: ${{ inputs.perfil_cpu }}
         run: |
@@ -177,35 +177,64 @@ jobs:
           cd "$ASSISTENTE_OUT"
           echo "Comprimindo (zstd -10)..."
           zstd -T0 -10 -f -q assistente-instalador.img -o assistente-instalador.img.zst
-          sha256sum assistente-instalador.img.zst > SHA256SUMS
-          sha256sum assistente-instalador.img >> SHA256SUMS
+          sha256sum assistente-instalador.img assistente-instalador.img.zst > SHA256SUMS
+
           FINGERPRINT="$(ssh-keygen -lf "$RUNNER_TEMP/chave.pub" | awk '{print $2}')"
           PERFIL_RESOLVIDO="$(python3 "$GITHUB_WORKSPACE/scripts/perfil_cpu.py" shell \
             --perfil "$PERFIL_CPU" --config "$GITHUB_WORKSPACE/config/hardware.json" \
             | sed -n 's/^export ASSISTENTE_CPU_PERFIL=//p')"
+
+          # O GitHub Releases aceita no máximo 2 GiB por arquivo. 1,5 GiB
+          # (1.572.864.000 bytes) deixa margem para a diferença GiB/GiB
+          # binário e para futuras mudanças de limite. Abaixo disso a imagem
+          # viaja inteira; acima, é fatiada e o usuário junta com
+          # juntar_imagem.sh (que também valida os SHA256).
+          LIMITE=$((1500 * 1024 * 1024))
+          TAM_ZST=$(stat -c %s assistente-instalador.img.zst)
+          rm -rf dist && mkdir -p dist
+          if (( TAM_ZST > LIMITE )); then
+            split -b "$LIMITE" -d -a 2 \
+              assistente-instalador.img.zst "dist/assistente-instalador.img.zst.parte-"
+            # Nomes relativos: juntar_imagem.sh roda na pasta baixada, sem "dist/".
+            ( cd dist && sha256sum ./*.parte-* | sed 's|\./||' > SHA256SUMS.partes )
+            PARTES=$(find dist -maxdepth 1 -name '*.parte-*' | wc -l | tr -d ' ')
+            echo "imagem fatiada em $PARTES partes de até 1,5 GiB"
+          else
+            cp assistente-instalador.img.zst dist/
+            PARTES=1
+            echo "imagem cabe em um único asset ($TAM_ZST bytes)"
+          fi
+          cp SHA256SUMS METADADOS.txt dist/
+          for log in validacao.log particionamento.log; do
+            if [[ -f "$log" ]]; then cp "$log" dist/; fi
+          done
+          install -m 0755 "$GITHUB_WORKSPACE/deploy/install/juntar_imagem.sh" dist/
+
+          # Trava final: nenhum asset pode passar de 2 GiB (limite do Release).
+          # Se isto disparar, o split está errado e o upload falharia no fim.
+          MAIOR_ASSET=$(find dist -maxdepth 1 -type f -printf '%s\n' | sort -n | tail -1)
+          if (( MAIOR_ASSET > 2147483648 )); then
+            echo "::error::asset de $MAIOR_ASSET bytes excede o limite de 2 GiB do GitHub Releases"
+            exit 1
+          fi
+
           {
-            echo "commit: $GITHUB_SHA"
-            echo "run_id: $GITHUB_RUN_ID"
-            echo "suite: ${{ inputs.suite || 'bookworm' }}"
-            echo "tamanho: ${{ inputs.tamanho || '6G' }}"
-            echo "chave_ssh: $FINGERPRINT"
             echo "perfil_cpu: $PERFIL_RESOLVIDO"
-            echo "data: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "tamanho_img_zst_bytes: $TAM_ZST"
+            echo "partes: $PARTES"
+            echo "maior_asset_bytes: $MAIOR_ASSET"
+            echo "limite_asset_github_bytes: 2147483648"
             echo "--- particoes ---"
             sgdisk -p assistente-instalador.img | sed -n '/Number/,$p'
-          } > METADADOS.txt
-          ls -lh assistente-instalador.img* SHA256SUMS METADADOS.txt validacao.log
+          } >> dist/METADADOS.txt
+
+          ls -lh dist
 
       - name: Publicar artifact
         uses: actions/upload-artifact@v4
         with:
           name: assistente-instalador
-          path: |
-            ${{ github.workspace }}/.ci/out/assistente-instalador.img.zst
-            ${{ github.workspace }}/.ci/out/SHA256SUMS
-            ${{ github.workspace }}/.ci/out/METADADOS.txt
-            ${{ github.workspace }}/.ci/out/validacao.log
-            ${{ github.workspace }}/.ci/out/particionamento.log
+          path: ${{ github.workspace }}/.ci/out/dist/*
           retention-days: 14
           if-no-files-found: error
 
@@ -238,9 +267,16 @@ jobs:
             exit 1
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
+            NOTAS="Imagem do instalador USB (raw). Ver docs/INSTALACAO.md, secao Limites do GitHub."
+            NOTAS="$NOTAS SSH e obrigatorio; a chave publica esta embutida no instalador."
+            NOTAS="$NOTAS Se a imagem vier em partes (.parte-00, .parte-01...), rode"
+            NOTAS="$NOTAS juntar_imagem.sh na pasta baixada antes do dd."
             gh release create "$TAG" \
               --title "Assistente de Casa $TAG" \
-              --notes "Imagem do instalador USB (raw .img.zst). Ver docs/INSTALACAO.md. SSH é obrigatório; a chave pública está embutida no instalador."
+              --notes "$NOTAS"
           fi
+          # Cada asset precisa ficar abaixo de 2 GiB; o build já fatia acima de
+          # 1,5 GiB, então este upload nunca estoura o limite por arquivo.
           gh release upload "$TAG" dist/* --clobber
+          echo "--- assets publicados ---"
           gh release view "$TAG" --json assets --jq '.assets[].name'

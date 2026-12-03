@@ -9,6 +9,7 @@ Cinco scripts, em ordem de uso:
 | `instalar_no_debian.sh` | alvo (root) | instala sobre um Debian 12 já existente |
 | `instalar_em_disco.sh` | pendrive live (root) | grava o sistema no disco interno |
 | `validar_imagem.sh` | build/CI (root) | valida GPT, GRUB, SSH e SquashFS |
+| `juntar_imagem.sh` | máquina do usuário | junta as partes do Release e valida os hashes |
 
 O guia completo, com BIOS, particionamento, validação e troubleshooting, está
 em [../../docs/INSTALACAO.md](../../docs/INSTALACAO.md).
@@ -29,7 +30,9 @@ O script nunca formata um disco que você não passou explicitamente.
 
 **No GitHub Actions (recomendado):** cadastre a variável `SSH_PUBLIC_KEY`
 (chave pública), rode o workflow **Instalador USB** e baixe o artifact
-`assistente-instalador` (`.img.zst` + `SHA256SUMS` + `METADADOS.txt`).
+`assistente-instalador` (`.img.zst` ou partes + `juntar_imagem.sh` +
+`SHA256SUMS` + `METADADOS.txt`). Acima de 1,5 GiB a imagem é fatiada por causa
+do limite de 2 GiB por asset do GitHub Releases.
 O workflow valida GPT/GRUB/SSH/SquashFS antes de publicar e falha se não
 houver chave SSH.
 
