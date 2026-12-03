@@ -101,18 +101,32 @@ aguardar_particoes() {  # aguardar_particoes <disco> <n> [n...]
 
 partdev() { if [[ "$1" =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "${1}$2"; fi; }
 
+# Tipo GPT da partição. `lsblk PARTTYPE` lê o banco do udev, que pode estar
+# vazio (container, live sem systemd-udevd). Cai para o próprio GPT via sgdisk.
+tipo_particao() {  # tipo_particao <disco> <n>
+    local disco="$1" n="$2" part tipo
+    part="$(partdev "$disco" "$n")"
+    tipo="$(lsblk -no PARTTYPE "$part" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"
+    if [[ -z "$tipo" ]]; then
+        tipo="$(sgdisk -i "$n" "$disco" 2>/dev/null \
+            | awk -F': *' '/Partition GUID code/ {print $2}' \
+            | awk '{print tolower($1)}')"
+    fi
+    printf '%s' "$tipo"
+}
+
 log "verificando tabela GPT"
 sgdisk -v "$IMAGEM" | tail -3
 sgdisk -p "$IMAGEM" | sed -n '1,12p'
 
 modprobe loop 2>/dev/null || true
 LOOP="$(losetup -Pf --show "$IMAGEM")"
-P1="$(partdev "$LOOP" 1)"; P2="$(partdev "$LOOP" 2)"; P3="$(partdev "$LOOP" 3)"
+P2="$(partdev "$LOOP" 2)"; P3="$(partdev "$LOOP" 3)"
 aguardar_particoes "$LOOP" 1 2 3 \
     || falha "partições esperadas não existem em $LOOP (kernel/udev)"
 
-tipo1="$(lsblk -no PARTTYPE "$P1" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"
-tipo2="$(lsblk -no PARTTYPE "$P2" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"
+tipo1="$(tipo_particao "$LOOP" 1)"
+tipo2="$(tipo_particao "$LOOP" 2)"
 [[ "$tipo1" == "21686148-6449-6e6f-744e-656564454649" ]] \
     || falha "p1 não é bios_grub (PARTTYPE=$tipo1)"
 [[ "$tipo2" == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" ]] \
@@ -207,9 +221,12 @@ grep -q 'PARTLABEL=models' <<<"$FSTAB" || falha "fstab sem PARTLABEL=models"
 grep -q 'PARTLABEL=memoria' <<<"$FSTAB" || falha "fstab sem PARTLABEL=memoria"
 log "fstab PARTLABEL OK"
 
-PERM_SUDO="$(unsquashfs -ll "$SQ" | awk '
+# O `exit` do awk fecha o pipe e o unsquashfs leva SIGPIPE; com pipefail isso
+# derrubava a validação com 141. O listing vai para uma variável primeiro.
+LISTA_LONGA="$(unsquashfs -ll "$SQ")"
+PERM_SUDO="$(awk '
     $NF ~ /\/etc\/sudoers.d\/assistente-gguf$/ {print $1; exit}
-')"
+' <<<"$LISTA_LONGA")"
 [[ "$PERM_SUDO" == "-r--r-----" ]] || falha "modo do sudoers inválido: $PERM_SUDO"
 log "sudoers 0440 OK"
 
