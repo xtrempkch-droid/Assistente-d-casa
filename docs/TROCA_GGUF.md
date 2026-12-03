@@ -25,13 +25,17 @@ Sem essa regra, faça a troca pelo console/root. Não conceda shell root amplo.
 ```bash
 scp -i ~/.ssh/id_ed25519 \
   llama-3.2-3b-instruct-q4_k_m.gguf \
-  assistente@casa.local:/tmp/
+  assistente@192.168.0.50:/memoria/tmp/
 ```
+
+> **Não use `/tmp`.** No sistema imutável o `/tmp` é tmpfs (RAM) limitado a
+> 256 MB por `deploy/install/fstab.squashfs`; um modelo de 2–3 GB não cabe.
+> `/memoria` é o NVMe e tem o espaço real.
 
 Confira o checksum antes de trocar (evita download truncado):
 
 ```bash
-sha256sum /tmp/llama-3.2-3b-instruct-q4_k_m.gguf
+sha256sum /memoria/tmp/llama-3.2-3b-instruct-q4_k_m.gguf
 ```
 
 O script valida o magic `GGUF` e o espaço livre; ainda assim, um checksum
@@ -40,9 +44,9 @@ comparado com a origem é a garantia mais forte.
 ## 3. Trocar
 
 ```bash
-ssh assistente@casa.local
+ssh assistente@192.168.0.50
 sudo /opt/assistente/scripts/swap_gguf.sh \
-  /tmp/llama-3.2-3b-instruct-q4_k_m.gguf
+  /memoria/tmp/llama-3.2-3b-instruct-q4_k_m.gguf
 ```
 
 O que acontece, em ordem:

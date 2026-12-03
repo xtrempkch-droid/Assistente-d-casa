@@ -6,9 +6,12 @@
 # espaço em disco, health check do llama.cpp e rollback automático.
 #
 # Uso (via SSH, como root ou com sudo):
-#   ./swap_gguf.sh /caminho/novo-modelo.gguf
+#   ./swap_gguf.sh /memoria/tmp/novo-modelo.gguf
 #   ./swap_gguf.sh --status
 #   ./swap_gguf.sh --rollback
+#
+# Envie o .gguf para /memoria/tmp, nunca para /tmp: no sistema imutável /tmp
+# é tmpfs de 256 MB (RAM) e não cabe um modelo de 2-3 GB.
 #
 # Requisitos: systemd (assistente-llama.service), curl, sha256sum.
 # Nada é apagado: modelos antigos continuam em /models para rollback manual.
@@ -37,6 +40,7 @@ uso() {
     cat <<'TXT'
 Uso:
   swap_gguf.sh <arquivo.gguf>   troca o modelo ativo
+                                (envie o .gguf para /memoria/tmp, nunca /tmp)
   swap_gguf.sh --status         mostra modelo, serviço e saúde
   swap_gguf.sh --rollback       volta ao modelo anterior (.ativo.anterior)
 TXT

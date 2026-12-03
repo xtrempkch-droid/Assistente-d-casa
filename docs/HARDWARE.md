@@ -210,8 +210,9 @@ O perfil é hardware; o modelo é dado. Depois de instalado, a única manutenç�
 rotineira continua sendo trocar o `.gguf`:
 
 ```bash
-scp modelo-novo.gguf assistente@casa:/tmp/
-ssh assistente@casa sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo-novo.gguf
+scp modelo-novo.gguf assistente@192.168.0.50:/memoria/tmp/
+ssh assistente@192.168.0.50 \
+  sudo /opt/assistente/scripts/swap_gguf.sh /memoria/tmp/modelo-novo.gguf
 ```
 
 Ver [TROCA_GGUF.md](./TROCA_GGUF.md).

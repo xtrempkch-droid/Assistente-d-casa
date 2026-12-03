@@ -159,37 +159,358 @@ está em [docs/BANCADA.md](./docs/BANCADA.md).
 
 ## Produção
 
-Há dois caminhos, detalhados em [docs/INSTALACAO.md](./docs/INSTALACAO.md):
+Há dois caminhos. O **B** é o recomendado se você quer o sistema imutável
+descrito no AGENTS.md e nunca montou um Linux do zero — o build inteiro
+acontece na nuvem, você só grava o pendrive.
 
-**A. Debian 12 já instalado** (mais rápido, root ext4):
+### A. Debian 12 já instalado (root ext4, mutável)
+
+Mais rápido, porque aproveita um Debian que já está rodando. Não gera imagem
+e não precisa de pendrive:
 
 ```bash
 sudo ./deploy/install/instalar_no_debian.sh \
   --memoria-dev /dev/nvme0n1 \
-  --ssh-key-arquivo /root/id_ed25519.pub
+  --ssh-key-arquivo ~/.ssh/id_ed25519.pub
 sudo reboot
 ```
 
-**B. Sistema imutável em pendrive** (root SquashFS, como no AGENTS.md):
+O script instala os pacotes, copia o código para `/opt/assistente`, configura
+o SSH por chave, ajusta o GRUB e aplica o perfil de CPU. Continua sendo
+Linux normal: dá para editar arquivos e instalar pacotes com `apt`.
 
-A forma recomendada é deixar o GitHub Actions construir a imagem:
+### B. Sistema imutável em pendrive (recomendado)
 
-1. cadastre a variável `SSH_PUBLIC_KEY` (sua chave **pública** Ed25519);
-2. Actions → **Instalador USB** → `Run workflow` (opcional: `perfil_cpu` para
-   outra CPU, `tamanho` para mudar a imagem);
-3. baixe o artifact `assistente-instalador` e grave:
+Root em SquashFS somente leitura, exatamente como o AGENTS.md pede. Quem
+monta a imagem é o **GitHub Actions**, não você.
+
+#### Antes de começar: os três conceitos que confundem
+
+| Conceito | O que é, em uma frase |
+|---|---|
+| **GitHub Actions** | um computador do GitHub que roda o build para você. Não instala nada na sua máquina. |
+| **Chave SSH** | dois arquivos que substituem senha. Um fica com você, o outro vai para o servidor. |
+| **Imagem `.img`** | um "disco inteiro" em um único arquivo. Gravar no pendrive é copiar bit a bit, não é "copiar arquivo". |
+
+Você precisa ter:
+
+- uma conta no GitHub com acesso a este repositório;
+- um **pendrive de 8 GB ou mais** — ele será **apagado por completo**;
+- a máquina do assistente com **teclado e monitor** ligados (a instalação é
+  feita no console, não pelo SSH);
+- rede com **cabo** (Wi-Fi não é configurado pelo instalador).
+
+O caminho todo leva ~40 min de trabalho seu, mais 15–25 min esperando o build.
+
+#### Etapa 1 — criar seu par de chaves SSH (5 min)
+
+Uma chave SSH são **dois arquivos gerados juntos**:
+
+| Arquivo | Nome | O que fazer com ele |
+|---|---|---|
+| privada | `id_ed25519` | **fica só na sua máquina.** Nunca copie, cole ou envie para lugar nenhum. É a sua senha. |
+| pública | `id_ed25519.pub` | é esta que vai para o GitHub. Pode ser vista por qualquer pessoa sem risco. |
+
+Se você já usa SSH (GitHub, servidores), provavelmente já tem uma. Teste:
 
 ```bash
-unzip assistente-instalador.zip
-chmod +x juntar_imagem.sh && ./juntar_imagem.sh   # valida hashes, junta partes
-sudo dd if=assistente-instalador.img of=/dev/sdX bs=8M status=progress conv=fsync
+ls ~/.ssh/id_ed25519.pub
 ```
 
-O GitHub Releases limita cada arquivo a 2 GiB; acima de 1,5 GiB a imagem vem
-fatiada (`.parte-00`, `.parte-01`...) e o `juntar_imagem.sh` remonta. Detalhes
-em [docs/INSTALACAO.md](./docs/INSTALACAO.md) §3.0, "Limites do GitHub".
+Se o arquivo existir, pule para a Etapa 2. Se não existir, gere:
 
-O build local continua disponível:
+**Linux ou macOS** (terminal):
+
+```bash
+ssh-keygen -t ed25519 -C "assistente de casa"
+# Enter para aceitar o caminho padrão
+# Enter duas vezes para não usar passphrase (mais simples; troque depois se quiser)
+```
+
+**Windows 10/11** (PowerShell — o `ssh-keygen` já vem no sistema):
+
+```powershell
+ssh-keygen -t ed25519 -C "assistente de casa"
+```
+
+O arquivo fica em `C:\Users\SEU_USUARIO\.ssh\id_ed25519.pub`.
+
+Agora **mostre a chave pública** e copie o conteúdo inteiro:
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+```
+
+```powershell
+type $env:USERPROFILE\.ssh\id_ed25519.pub
+```
+
+Deve sair **uma linha só**, assim:
+
+```
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...resto... assistente de casa
+```
+
+Copie tudo, do `ssh-ed25519` até o final. É essa linha inteira que vai para o
+GitHub — sem ela o build **falha de propósito**, porque não existe acesso por
+senha no sistema instalado.
+
+#### Etapa 2 — cadastrar a chave pública no GitHub (2 min)
+
+> A chave vai em **Variables**, não em **Secrets**. Isso confunde quase todo
+> mundo: `Secrets` esconde o valor, e o workflow mostra a chave nos metadados
+> do build (`METADADOS.txt`) justamente para você conferir qual chave foi
+> embutida. Chave pública não é segredo.
+
+1. abra o repositório no navegador;
+2. clique em **Settings** (engrenagem, no topo da página do repositório);
+3. no menu lateral esquerdo: **Secrets and variables** → **Actions**;
+4. clique na aba **Variables** (ao lado de "Secrets");
+5. botão verde **New repository variable**;
+6. preencha:
+   - **Name**: `SSH_PUBLIC_KEY` (exatamente assim, maiúsculas e sublinhado);
+   - **Value**: cole a linha que você copiou;
+7. **Add variable**.
+
+Você deve ver a variável `SSH_PUBLIC_KEY` listada. Se estiver na aba
+*Secrets*, o workflow não a encontra e vai falhar com "SSH é obrigatório".
+
+#### Etapa 3 — rodar o build no GitHub (15–25 min)
+
+1. no repositório, aba **Actions**;
+2. na lista da esquerda, clique em **Instalador USB**;
+3. botão **Run workflow** (direita) → escolha a branch `main` → preencha:
+
+| Campo | O que colocar | Quando mexer |
+|---|---|---|
+| `tamanho` | `6G` (padrão) | só se quiser mais espaço em `/models` na imagem; **não é o tamanho do download** |
+| `suite` | `bookworm` | deixe como está |
+| `perfil_cpu` | vazio | preencha se a CPU não for o Xeon E5-2673 v3 (ver [HARDWARE.md](./docs/HARDWARE.md)) |
+| `ssh_public_key` | vazio | só se quiser usar uma chave diferente da variável |
+| `publicar_release` | desmarcado | marque para publicar numa Release permanente |
+| `tag` | vazio | obrigatório se marcar o item acima |
+
+4. **Run workflow**.
+
+A execução aparece na lista com bolinha **amarela** (rodando). O que ela faz,
+em ordem:
+
+1. baixa um Debian mínimo (`debootstrap`) para dentro da imagem;
+2. compõe o SquashFS com o código deste repositório;
+3. cria a imagem GPT com BIOS + UEFI, instala o GRUB;
+4. embute o instalador e a **sua chave pública**;
+5. valida a imagem inteira (partições, GRUB, SquashFS, permissões);
+6. testa o particionamento num disco falso;
+7. comprime com zstd e calcula os SHA256.
+
+Se a bolinha ficar **vermelha**: clique na execução, clique no job
+"Construir e validar imagem", abra o passo vermelho e leia as últimas linhas.
+Quase sempre é a chave ausente/inválida (etapa 2).
+
+#### Etapa 4 — baixar o resultado (5 min)
+
+1. na página da execução, role até o fim: seção **Artifacts**;
+2. baixe **assistente-instalador** (um `.zip`);
+3. o artifact fica disponível por **14 dias**. Depois disso precisa rodar de
+   novo. Para guardar de vez, use `publicar_release` + `tag` na etapa 3.
+
+Descompacte em uma pasta e coloque o terminal **nela**:
+
+```
+assistente-instalador/
+├── juntar_imagem.sh                  # junta partes e confere os hashes
+├── assistente-instalador.img.zst     # a imagem (se coube em um arquivo)
+│   ou  .img.zst.parte-00, -01, ...   # a imagem fatiada (se passou de 1,5 GiB)
+├── SHA256SUMS                        # checksums do .zst e do .img
+├── SHA256SUMS.partes                 # checksums de cada parte (quando fatiada)
+├── METADADOS.txt                     # commit, perfil de CPU, chave embutida
+└── validacao.log                     # o que a validação automática conferiu
+```
+
+Rode o script para reconstruir e conferir o `.img`:
+
+```bash
+chmod +x juntar_imagem.sh
+./juntar_imagem.sh
+```
+
+No **Windows**, use Git Bash (ou WSL) para esse passo — ele é um script bash.
+
+O script valida cada parte, junta, confere o SHA256 do `.zst` e do `.img` e
+avisa se algo estiver corrompido. Se ele terminar com "pronto", a imagem está
+íntegra. Repare que ele **descomprime** para o tamanho real (pode ser 5–6 GB
+de disco livre, mesmo que o download tenha sido bem menor — a imagem é
+esparsa e comprime muito).
+
+#### Etapa 5 — descobrir qual é o seu pendrive
+
+Esta é a etapa mais perigosa: escolher o dispositivo errado apaga o disco do
+seu computador. **Confira pelo tamanho, nunca pelo nome.**
+
+**Linux:**
+
+```bash
+lsblk -o NAME,SIZE,MODEL,TRAN
+```
+
+```
+NAME   SIZE MODEL            TRAN
+sda  238,5G Samsung SSD 870 sata
+sdb   14,9G SanDisk Cruzer  usb     ← este é o pendrive
+```
+
+**Windows:** use o Etcher (etapa 6) e escolha o disco na lista dele. Se for usar
+`dd`, faça pelo WSL e confira com `lsblk` como acima.
+
+**macOS:**
+
+```bash
+diskutil list
+```
+
+**Truque infalível:** rode o comando sem o pendrive, anote o resultado, espete
+o pendrive e rode de novo. O que apareceu de novo é ele.
+
+#### Etapa 6 — gravar o pendrive (10 min)
+
+**Opção 1 — balenaEtcher (gráfico, Windows/Linux/macOS, mais fácil):**
+
+1. instale o Etcher em <https://etcher.balena.io>;
+2. **Flash from file** → escolha `assistente-instalador.img`;
+3. **Select target** → o pendrive (confira o tamanho!);
+4. **Flash**.
+
+**Opção 2 — linha de comando (Linux/macOS):**
+
+```bash
+# APAGA TODO o /dev/sdX. Substitua pelo SEU pendrive, sem número no final.
+sudo dd if=assistente-instalador.img of=/dev/sdX bs=8M status=progress conv=fsync
+sync
+```
+
+Três erros clássicos aqui:
+
+- usar `/dev/sdX1` (partição) em vez de `/dev/sdX` (disco inteiro) — não
+  funciona;
+- usar o disco do sistema em vez do pendrive — o sistema morre;
+- não rodar `sync` — o pendrive sai incompleto e não boota.
+
+O pendrive é uma **imagem crua**, não uma ISO. Rufus funciona, mas escolha
+explicitamente o modo **DD Image** quando ele perguntar.
+
+#### Etapa 7 — instalar na máquina (10 min)
+
+1. espete o pendrive na máquina do assistente e ligue;
+2. entre no menu de boot (geralmente `F8`, `F11`, `F12` ou `Del`) e escolha o
+   pendrive. Se não aparecer, desligue o **Secure Boot** na BIOS/UEFI: a
+   imagem não tem assinatura digital da Microsoft e o firmware recusa bootar;
+3. o instalador abre sozinho no console (`tty1`), pedindo:
+
+```
+Disco de instalação (ex.: /dev/sda):            ← o SSD SATA de 250 GB
+Disco de /memoria (ex.: /dev/nvme0n1) ou 0:     ← o NVMe (ou 0 para usar o SATA)
+Digite o caminho do disco para confirmar a destruição dos dados (/dev/sda):
+```
+
+Na última pergunta, digite o caminho **completo** (`/dev/sda`). É uma trava
+proposital: nada é apagado antes disso.
+
+4. ele particiona, grava o SquashFS, instala o GRUB e grava sua chave SSH;
+5. quando terminar, **remova o pendrive** e reinicie.
+
+O que fica no disco:
+
+```
+SATA:  p1 bios_grub | p2 ESP (UEFI) | p3 /boot | p4 / (SquashFS, read-only) | p5 /models
+NVMe:  p1 /memoria  (SQLite, cache, áudios, JSONs, chaves SSH)
+```
+
+O root é **somente leitura**. Configuração e dados vivem em `/memoria`, e os
+modelos em `/models`. Não existe `apt install` no sistema rodando — é por
+isso que a imagem é gerada na nuvem.
+
+#### Etapa 8 — primeiro acesso por SSH (5 min)
+
+Descubra o IP da máquina de um destes jeitos:
+
+- no roteador, na lista de dispositivos DHCP (o nome costuma ser `assistente`);
+- no monitor da máquina, antes de tirar o teclado: `ip -4 addr show`.
+
+Depois, do seu computador:
+
+```bash
+ssh -i ~/.ssh/id_ed25519 assistente@192.168.0.50
+```
+
+- no Windows, o comando é o mesmo, no PowerShell;
+- na primeira conexão ele pergunta se confia na fingerprint: digite `yes`;
+- **não existe senha.** Se pedir senha, a chave pública não foi gravada — veja
+  "Se algo der errado" abaixo.
+
+O usuário é `assistente`. `root` é bloqueado e o `sudo` só libera
+`swap_gguf.sh`.
+
+> `assistente@casa.local` só funciona se a sua rede tiver mDNS. O sistema
+> **não** traz avahi instalado. Se quiser um nome em vez de IP, adicione uma
+> linha no `/etc/hosts` do seu computador:
+> `192.168.0.50  casa`.
+
+Confira que subiu:
+
+```bash
+systemctl status assistente-llama assistente --no-pager
+curl -s http://127.0.0.1:8787/v1/health
+cat /etc/assistente/perfil.txt      # topologia de CPU que foi gravada
+```
+
+#### Etapa 9 — instalar o modelo (5 min + download)
+
+O `.gguf` **não cabe** na imagem de instalação (são 2–3 GB). Ele é o único
+arquivo grande que você coloca depois:
+
+```bash
+# do seu computador — envie para /memoria/tmp, NUNCA para /tmp
+scp -i ~/.ssh/id_ed25519 Llama-3.2-3B-Instruct-Q4_K_M.gguf \
+    assistente@192.168.0.50:/memoria/tmp/
+
+# entre na máquina
+ssh -i ~/.ssh/id_ed25519 assistente@192.168.0.50
+sudo /opt/assistente/scripts/swap_gguf.sh /memoria/tmp/Llama-3.2-3B-Instruct-Q4_K_M.gguf
+```
+
+> Use `/memoria/tmp`, **não** `/tmp`. Em sistema imutável o `/tmp` é memória
+> RAM (tmpfs) de apenas 256 MB — o `scp` de um modelo de 3 GB falharia com
+> "No space left on device". O `/memoria` é o NVMe, com espaço de sobra.
+
+O script valida o arquivo, troca o symlink `/models/ativo.gguf` de forma
+atômica e testa; se falhar, volta ao modelo anterior. Depois disso o serviço
+já responde. É a **única manutenção rotineira** do sistema — ver
+[TROCA_GGUF.md](./docs/TROCA_GGUF.md).
+
+#### Se algo der errado
+
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| Build falha: "SSH é obrigatório" | variável não cadastrada ou na aba *Secrets* | refaça a Etapa 2 |
+| Build falha: "Chave SSH inválida" | colou a chave **privada**, ou faltou o prefixo `ssh-ed25519` | copie de novo o `.pub` inteiro |
+| Build falha: "espaço insuficiente" | `tamanho` grande demais para o disco do runner | use `6G` |
+| `scp` do modelo: "No space left on device" | enviou para `/tmp` (256 MB em RAM) | envie para `/memoria/tmp/` |
+| Pendrive não aparece no boot | Secure Boot ligado, ou ordem de boot | desligue Secure Boot; use o menu de boot (`F12`) |
+| Instalador não abre | pendrive mal gravado | regrave, rode `sync`, troque de pendrive |
+| GRUB aparece, mas o sistema não sobe | kernel travou no isolamento de CPU | escolha a entrada "sem isolamento de CPU" no menu do GRUB |
+| GRUB nem aparece | instalação foi para o disco errado | reinstale escolhendo o disco SATA correto |
+| SSH pede senha | chave não gravada | reinstale, ou entre pelo console e confira `/memoria/etc/ssh/authorized_keys/assistente` |
+| SSH: "Permission denied (publickey)" | conectou com outro usuário | o usuário é `assistente`, não `root` |
+| Não consigo resolver `casa.local` | sem mDNS | use o IP ou adicione ao `/etc/hosts` |
+| Serviços não sobem | modelo ausente | faça a Etapa 9 |
+
+Mais detalhes, incluindo log serial e recuperação, em
+[docs/INSTALACAO.md](./docs/INSTALACAO.md).
+
+#### Build local da imagem (alternativa, sem GitHub)
+
+Se preferir construir na sua própria máquina Debian/Ubuntu (precisa de root,
+~10 GB livres e internet):
 
 ```bash
 sudo ./deploy/install/preparar_rootfs.sh
@@ -200,30 +521,21 @@ sudo dd if=build/out/assistente-instalador.img of=/dev/sdX \
      bs=8M status=progress conv=fsync
 ```
 
-O pendrive abre o instalador no `tty1`, particiona o SATA (bios_grub, ESP,
-/boot, raiz SquashFS, /models) e o NVMe (/memoria), instala GRUB UEFI+BIOS e
-grava sua chave SSH. **Sem chave SSH o build/instalação aborta** — não existe
-acesso por senha nem root direto.
-
-O LLM não cabe na imagem: depois do primeiro boot, entre por SSH e rode
-`sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo.gguf`. Depois:
-
-```bash
-curl -s http://127.0.0.1:8787/v1/health
-systemctl status assistente-llama assistente --no-pager
-```
+O resultado é o mesmo `.img` que o GitHub gera. O workflow
+[`.github/workflows/instalador.yml`](./.github/workflows/instalador.yml) roda
+exatamente esses passos, mais a validação.
 
 O root SquashFS é montado somente leitura; configuração e dados ficam em
 `/memoria`. O serviço roda como usuário `assistente`, no grupo `audio`, sem
-root interativo. O SSH aceita apenas chave Ed25519 (ver
+root interativo. O SSH aceita apenas chave (ver
 [deploy/etc/ssh/sshd_config.d/10-assistente.conf](./deploy/etc/ssh/sshd_config.d/10-assistente.conf)).
 
 ## Troca do modelo (manutenção rotineira)
 
 ```bash
-scp novo-modelo.gguf assistente@casa.local:/tmp/
-ssh assistente@casa.local
-sudo /opt/assistente/scripts/swap_gguf.sh /tmp/novo-modelo.gguf
+scp novo-modelo.gguf assistente@192.168.0.50:/memoria/tmp/
+ssh assistente@192.168.0.50
+sudo /opt/assistente/scripts/swap_gguf.sh /memoria/tmp/novo-modelo.gguf
 sudo /opt/assistente/scripts/swap_gguf.sh --status
 sudo /opt/assistente/scripts/swap_gguf.sh --rollback   # se precisar
 ```

@@ -283,7 +283,7 @@ Três pontos que costumam confundir:
    `retention-days`). Em repositório público, Actions e artifacts são grátis.
 
 > A imagem **não** contém o LLM. Depois de instalar, entre por SSH e rode
-> `sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo.gguf`
+> `sudo /opt/assistente/scripts/swap_gguf.sh /memoria/tmp/modelo.gguf`
 > (ver §4.1 e [TROCA_GGUF.md](./TROCA_GGUF.md)).
 
 > **Hardware diferente?** Preencha `perfil_cpu` (ou edite
@@ -444,9 +444,9 @@ Baixe um 3B Q4_K_M (Llama-3.2-3B-Instruct ou Qwen2.5-3B-Instruct) na sua
 estação e copie:
 
 ```bash
-scp modelo-q4_k_m.gguf assistente@casa.local:/tmp/
+scp modelo-q4_k_m.gguf assistente@192.168.0.50:/memoria/tmp/
 ssh assistente@casa.local
-sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo-q4_k_m.gguf
+sudo /opt/assistente/scripts/swap_gguf.sh /memoria/tmp/modelo-q4_k_m.gguf
 sudo /opt/assistente/scripts/swap_gguf.sh --status
 ```
 
