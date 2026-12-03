@@ -19,6 +19,11 @@ AGENTS.md. Ele é a referência para evolução; o README é o guia rápido.
 
 ## 2. Topologia de CPU e processos
 
+A tabela mostra o **perfil padrão** (`xeon-e5-2673v3`). Os números vêm de
+`config/hardware.json`, resolvidos no build por `scripts/perfil_cpu.py` e
+gravados em `/etc/assistente/cpu.env` + drop-ins de `CPUAffinity`. Trocar de
+CPU é trocar o perfil, não o código (ver [HARDWARE.md](./HARDWARE.md)).
+
 | Processo | Afinidade | Prioridade | Observações |
 |---|---|---|---|
 | `llama-server` | `0-7` | nice −5, `LimitMEMLOCK=infinity` | `-t 8`, `--mlock`, `--cache-prompt`, `--parallel 1` |

@@ -1,11 +1,19 @@
 # =============================================================================
 # Assistente de Casa - parâmetros de kernel (x86_64 / JGINYUE X99M-PLUS D3)
 # =============================================================================
-# Este arquivo NÃO é lido pelo kernel: ele documenta a linha de comando usada
-# no GRUB (ver boot/grub.cfg.example). Mantenha os dois em sincronia.
+# Este arquivo NÃO é lido pelo kernel: ele documenta a linha de comando do
+# PERFIL PADRÃO (ver boot/grub.cfg.example). A linha real é gerada por
+# scripts/perfil_cpu.py a partir de config/hardware.json e gravada em
+# /etc/assistente/kernel-cmdline.txt dentro do SquashFS.
 #
-# Hardware: Xeon E5-2673 v3 = 12 núcleos físicos (0-11) + 12 hyper-threads
-# (12-23). Toda a carga de tempo real é presa aos núcleos físicos 0-11.
+# Hardware do perfil padrão (xeon-e5-2673v3): Xeon E5-2673 v3 = 12 núcleos
+# físicos (0-11) + 12 hyper-threads (12-23). Toda a carga de tempo real fica
+# nos núcleos físicos; os hyper-threads não recebem taskset.
+#
+# Para outra CPU, NÃO edite este arquivo: edite config/hardware.json e rode
+#     ./scripts/perfil_cpu.py listar
+#     ./scripts/aplicar_perfil_cpu.sh --perfil <nome> --somente-cmdline
+# Ver docs/HARDWARE.md.
 #
 # -----------------------------------------------------------------------------
 # LINHA ATIVA (copie sem o prefixo "linux" para GRUB_CMDLINE_LINUX_DEFAULT)

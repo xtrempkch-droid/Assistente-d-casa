@@ -1,0 +1,126 @@
+{
+  "_observacao": "Perfis de CPU do assistente. 'perfil_ativo' escolhe qual topologia sera gravada na imagem (GRUB + systemd + scripts). Use 'auto' para detectar os nucleos fisicos no momento do build/instalacao. Os indices em 'cpus' sao de NUCLEOS FISICOS (0 = primeiro nucleo fisico), nunca de hyper-threads: o resolvedor (scripts/perfil_cpu.py) converte para os IDs logicos reais lendo /sys/devices/system/cpu/cpu*/topology. O perfil 'xeon-e5-2673v3' reproduz exatamente a topologia do AGENTS.md.",
+  "versao": 1,
+  "perfil_ativo": "xeon-e5-2673v3",
+  "requisitos": {
+    "_observacao": "Nao ha suporte a ARM/ARM64 nesta imagem: o rootfs e amd64, e o llama.cpp/Kokoro sao binarios x86_64. AVX2 e o minimo para o modelo 3B rodar em tempo real.",
+    "arquitetura": "x86_64",
+    "extensoes": [
+      "avx2"
+    ],
+    "ram_min_gb": 8,
+    "ram_recomendada_gb": 16,
+    "nucleos_fisicos_min": 4,
+    "nucleos_fisicos_recomendados": 8
+  },
+  "perfis": {
+    "xeon-e5-2673v3": {
+      "nome_amigavel": "Intel Xeon E5-2673 v3 (Haswell-EP, 12c/24t)",
+      "descricao": "Topologia oficial do AGENTS.md: 8 nucleos para llama.cpp, 3 para TTS, 1 para o orquestrador/SO.",
+      "nucleos_fisicos": 12,
+      "ram_tipica_gb": 16,
+      "llama": {
+        "cpus": "0-7",
+        "threads": 8
+      },
+      "tts": {
+        "cpus": "8-10"
+      },
+      "orquestrador": {
+        "cpus": "11"
+      },
+      "governador": "performance",
+      "modelo_recomendado": "Llama-3.2-3B-Instruct Q4_K_M"
+    },
+    "xeon-e5-2680v4": {
+      "nome_amigavel": "Intel Xeon E5-2680 v4 (Broadwell-EP, 14c/28t)",
+      "descricao": "14 nucleos fisicos: 10 para llama.cpp, 3 para TTS, 1 para o orquestrador.",
+      "nucleos_fisicos": 14,
+      "ram_tipica_gb": 32,
+      "llama": {
+        "cpus": "0-9",
+        "threads": 10
+      },
+      "tts": {
+        "cpus": "10-12"
+      },
+      "orquestrador": {
+        "cpus": "13"
+      },
+      "governador": "performance",
+      "modelo_recomendado": "Llama-3.2-3B-Instruct Q4_K_M ou Qwen 3.5 4B Q4"
+    },
+    "epyc-16c": {
+      "nome_amigavel": "AMD EPYC/Ryzen 16 nucleos fisicos",
+      "descricao": "16 nucleos fisicos: 12 para llama.cpp, 3 para TTS, 1 para o orquestrador.",
+      "nucleos_fisicos": 16,
+      "ram_tipica_gb": 32,
+      "llama": {
+        "cpus": "0-11",
+        "threads": 12
+      },
+      "tts": {
+        "cpus": "12-14"
+      },
+      "orquestrador": {
+        "cpus": "15"
+      },
+      "governador": "performance",
+      "modelo_recomendado": "Qwen 3.5 4B Q4 ou Llama-3.2-3B Q4"
+    },
+    "desktop-8c": {
+      "nome_amigavel": "Desktop 8 nucleos fisicos (ex.: Ryzen 7 / i7 8c)",
+      "descricao": "8 nucleos fisicos: 5 para llama.cpp, 2 para TTS, 1 para o orquestrador.",
+      "nucleos_fisicos": 8,
+      "ram_tipica_gb": 16,
+      "llama": {
+        "cpus": "0-4",
+        "threads": 5
+      },
+      "tts": {
+        "cpus": "5-6"
+      },
+      "orquestrador": {
+        "cpus": "7"
+      },
+      "governador": "performance",
+      "modelo_recomendado": "Llama-3.2-3B-Instruct Q4_0 (Q4_K_M se a RAM permitir)"
+    },
+    "desktop-6c": {
+      "nome_amigavel": "Desktop 6 nucleos fisicos",
+      "descricao": "6 nucleos fisicos: 4 para llama.cpp, 1 para TTS, 1 para o orquestrador. Latencia maior que o Xeon.",
+      "nucleos_fisicos": 6,
+      "ram_tipica_gb": 16,
+      "llama": {
+        "cpus": "0-3",
+        "threads": 4
+      },
+      "tts": {
+        "cpus": "4"
+      },
+      "orquestrador": {
+        "cpus": "5"
+      },
+      "governador": "performance",
+      "modelo_recomendado": "Llama-3.2-1B/3B Q4_0"
+    },
+    "desktop-4c": {
+      "nome_amigavel": "Desktop 4 nucleos fisicos (minimo)",
+      "descricao": "4 nucleos fisicos: 2 para llama.cpp, 1 para TTS, 1 para o orquestrador. Abaixo do recomendado: use modelo 1B.",
+      "nucleos_fisicos": 4,
+      "ram_tipica_gb": 8,
+      "llama": {
+        "cpus": "0-1",
+        "threads": 2
+      },
+      "tts": {
+        "cpus": "2"
+      },
+      "orquestrador": {
+        "cpus": "3"
+      },
+      "governador": "performance",
+      "modelo_recomendado": "Llama-3.2-1B-Instruct Q4_0"
+    }
+  }
+}

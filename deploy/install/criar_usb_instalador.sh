@@ -14,6 +14,7 @@
 # Uso (na máquina de BUILD, como root):
 #   sudo ./deploy/install/criar_usb_instalador.sh
 #   sudo ./deploy/install/criar_usb_instalador.sh --saida /tmp/casa.img --tamanho 6G
+#   sudo ./deploy/install/criar_usb_instalador.sh --perfil-cpu epyc-16c
 #   sudo ./deploy/install/criar_usb_instalador.sh --pular-rootfs   # usa squashfs pronto
 #   ./deploy/install/criar_usb_instalador.sh --dry-run             # só o plano
 #
@@ -25,6 +26,10 @@
 # Requisitos no build (Debian/Ubuntu):
 #   debootstrap squashfs-tools gdisk parted dosfstools e2fsprogs \
 #   grub-pc-bin grub-efi-amd64-bin rsync util-linux
+#
+# Topologia de CPU: use --perfil-cpu NOME (ou perfil_ativo="auto" no
+# config/hardware.json) para gerar a imagem para outra máquina. O padrão é o
+# Xeon E5-2673 v3 do AGENTS.md.
 # =============================================================================
 set -euo pipefail
 IFS=$'\n\t'
@@ -41,6 +46,7 @@ CHAVE_ARQ=""
 CHAVE_TEXTO="${ASSISTENTE_SSH_KEY:-}"
 CHAVE_PADRAO="${ASSISTENTE_SSH_KEY_FILE:-$REPO/deploy/install/chave.pub}"
 PULAR_ROOTFS=0
+PERFIL_CPU="${ASSISTENTE_CPU_PERFIL:-}"
 DRY=0
 SEM_EFI=0
 SEM_BIOS=0
@@ -65,6 +71,17 @@ validar_chave() {
     [[ $invalidas -eq 0 && $validas -gt 0 ]]
 }
 
+perfil_ativo() {  # nome do perfil marcado em hardware.json
+    python3 - "$1" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        print(json.load(fh).get("perfil_ativo", "indefinido"))
+except Exception:
+    print("indefinido")
+PY
+}
+
 uso() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
@@ -76,6 +93,7 @@ while [[ $# -gt 0 ]]; do
         --ssh-key-arquivo) CHAVE_ARQ="$2"; shift 2 ;;
         --ssh-key) CHAVE_TEXTO="$2"; shift 2 ;;
         --cache-dir) CACHE_DIR="$2"; shift 2 ;;
+        --perfil-cpu) PERFIL_CPU="$2"; shift 2 ;;
         --pular-rootfs) PULAR_ROOTFS=1; shift ;;
         --sem-efi) SEM_EFI=1; shift ;;
         --sem-bios) SEM_BIOS=1; shift ;;
@@ -106,6 +124,15 @@ if [[ -n "$CHAVE_ARQ" ]] && ! validar_chave "$CHAVE_ARQ"; then
     morrer "chave SSH inválida (use ssh-ed25519, ssh-rsa ou ecdsa)"
 fi
 
+# Valida o perfil ANTES de gastar 20 minutos de debootstrap.
+if [[ -n "$PERFIL_CPU" ]]; then
+    [[ -r "$REPO/scripts/perfil_cpu.py" ]] || morrer "resolvedor ausente: scripts/perfil_cpu.py"
+    python3 "$REPO/scripts/perfil_cpu.py" mostrar --perfil "$PERFIL_CPU" \
+        --config "$REPO/config/hardware.json" >/dev/null \
+        || morrer "perfil de CPU inválido: $PERFIL_CPU (veja: scripts/perfil_cpu.py listar)"
+    export ASSISTENTE_CPU_PERFIL="$PERFIL_CPU"
+fi
+
 if [[ $DRY -eq 1 ]]; then
     echo "Plano:"
     echo "  rootfs:   $ROOTFS"
@@ -115,6 +142,7 @@ if [[ $DRY -eq 1 ]]; then
     echo "  live:     Debian $SUITE + instalador + squashfs"
     echo "  boot:     GRUB UEFI removível + BIOS"
     echo "  chave SSH: ${CHAVE_ARQ:-AUSENTE (obrigatória para gerar a imagem)}"
+    echo "  perfil CPU: ${PERFIL_CPU:-$(perfil_ativo "$REPO/config/hardware.json")}"
     if [[ -f "$SQUASHFS" ]]; then
         echo "  squashfs existente: $(du -h "$SQUASHFS" | cut -f1)"
     else

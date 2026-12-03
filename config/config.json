@@ -22,7 +22,7 @@
     "schema": "/opt/assistente/db/schema.sql"
   },
   "cpu": {
-    "_observacao": "Referencia documental; a pinagem real e feita por taskset/systemd. 0-7 llama.cpp, 8-10 TTS, 11 orquestrador/SO.",
+    "_observacao": "Referencia documental do perfil padrao. A fonte unica e config/hardware.json; o build grava /etc/assistente/cpu.env e os drop-ins de CPUAffinity a partir dele. Estes valores so valem na bancada, quando cpu.env nao existe.",
     "llama": "0-7",
     "tts": "8-10",
     "orquestrador": 11,

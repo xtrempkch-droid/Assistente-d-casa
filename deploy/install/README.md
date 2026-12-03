@@ -38,11 +38,16 @@ houver chave SSH.
 ```bash
 sudo ./preparar_rootfs.sh
 sudo ../../build/build_squashfs.sh --fstab=partlabel
-sudo ./criar_usb_instalador.sh --tamanho 6G \
+sudo ./criar_usb_instalador.sh --tamanho 6G --perfil-cpu xeon-e5-2673v3 \
      --ssh-key-arquivo ~/.ssh/id_ed25519.pub
 sudo dd if=../../build/out/assistente-instalador.img of=/dev/sdX \
      bs=8M status=progress conv=fsync
 ```
+
+**Outra CPU:** `--perfil-cpu` escolhe a topologia de `config/hardware.json`
+(`xeon-e5-2673v3` é o padrão). O perfil vira `isolcpus`, `CPUAffinity`,
+`taskset` e `--threads` dentro do SquashFS. Ver
+[../../docs/HARDWARE.md](../../docs/HARDWARE.md).
 
 Validação local da imagem (root, usa loop/mount):
 

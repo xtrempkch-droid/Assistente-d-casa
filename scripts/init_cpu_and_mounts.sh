@@ -29,7 +29,10 @@ fi
 MEMORIA="${ASSISTENTE_MEMORIA:-/memoria}"
 MODELOS="${ASSISTENTE_MODELOS:-/models}"
 USUARIO="${ASSISTENTE_USER:-assistente}"
-GOVERNADOR="${ASSISTENTE_GOVERNOR:-performance}"
+CPU_ENV="${ASSISTENTE_CPU_ENV:-/etc/assistente/cpu.env}"
+# shellcheck disable=SC1090  # arquivo gerado no build; ausente na bancada
+[[ -r "$CPU_ENV" ]] && . "$CPU_ENV"
+GOVERNADOR="${ASSISTENTE_GOVERNADOR:-${ASSISTENTE_GOVERNOR:-performance}}"
 MODO_BANCADA=0
 APLICAR_SEED=0
 
@@ -92,7 +95,7 @@ configurar_cpu() {
     local isolados
     isolados="$(cat /sys/devices/system/cpu/isolated 2>/dev/null || true)"
     if [[ -z "$isolados" ]]; then
-        aviso "nenhum CPU isolado; confira isolcpus=0-10 em /proc/cmdline (válido só após reboot)"
+        aviso "nenhum CPU isolado; confira ${ASSISTENTE_CMDLINE_KERNEL:-isolcpus=...} em /proc/cmdline (válido só após reboot)"
     else
         log "CPUs isoladas: $isolados"
     fi

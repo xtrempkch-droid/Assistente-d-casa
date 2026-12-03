@@ -13,7 +13,7 @@ remotos pela rede local.
 
 ## Topologia
 
-| Recurso | Uso |
+| Recurso | Uso (perfil padrão `xeon-e5-2673v3`) |
 |---|---|
 | CPUs físicas 0–7 | `llama-server` com `taskset -c 0-7`, `--mlock --cache-prompt` (8 threads) |
 | CPUs físicas 8–10 | Kokoro-82M (serviço ONNX local, `taskset -c 8-10`) e fallback Piper |
@@ -27,6 +27,13 @@ Kernel: `isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10` (ver a observação sobre
 o núcleo 11 em [boot/cmdline.txt](./boot/cmdline.txt)). O núcleo 11 fica como
 *houskeeping* para rede/IRQ/ALSA, como exige a descrição funcional do
 AGENTS.md.
+
+**Trocando de hardware:** a topologia é um dado, não código. `config/hardware.json`
+traz perfis prontos (`xeon-e5-2673v3`, `xeon-e5-2680v4`, `epyc-16c`,
+`desktop-8c`, `desktop-6c`, `desktop-4c`) e o modo `auto`; o build resolve as
+CPUs físicas reais (ignorando hyper-threads) e grava `isolcpus`, `taskset`,
+`CPUAffinity` e `--threads`. O padrão reproduz o AGENTS.md ao bit. Ver
+[docs/HARDWARE.md](./docs/HARDWARE.md).
 
 ## Árvore do repositório
 
@@ -45,6 +52,7 @@ AGENTS.md.
 │   └── README.md              # debootstrap/initramfs
 ├── config/
 │   ├── config.json            # configuração padrão (copiada p/ /memoria)
+│   ├── hardware.json          # perfis de CPU (12c, 14c, 16c, 8c... + auto)
 │   ├── frases.json            # gatilhos de espera/clima/hora/datas
 │   └── datas.json             # datas comemorativas
 ├── db/
@@ -58,6 +66,7 @@ AGENTS.md.
 │   └── memoria/README.md      # layout/permissões/backup de /memoria
 ├── docs/
 │   ├── ARQUITETURA.md         # decisões e fluxo completo
+│   ├── HARDWARE.md            # trocar CPU: perfis, modo auto, limites
 │   ├── INSTALACAO.md          # máquina real: Debian ou pendrive imutável
 │   ├── BANCADA.md             # teste de bancada passo a passo
 │   ├── TROCA_GGUF.md          # a única manutenção rotineira
@@ -68,6 +77,8 @@ AGENTS.md.
 │   └── tests/                 # unittest (stdlib)
 ├── scripts/
 │   ├── init_cpu_and_mounts.sh # governador, mounts, configs, SQLite
+│   ├── perfil_cpu.py          # resolve hardware.json -> CPUs/kernel cmdline
+│   ├── aplicar_perfil_cpu.sh  # grava cpu.env e drop-ins no build
 │   ├── start_llama_server.sh  # llama.cpp nos núcleos 0-7
 │   ├── start_assistant.sh     # orquestrador no núcleo 11
 │   ├── swap_gguf.sh           # troca atômica do modelo + rollback

@@ -152,6 +152,9 @@ for arquivo in \
     opt/assistente/deploy/install/instalar_em_disco.sh \
     etc/fstab \
     etc/machine-id \
+    etc/assistente/cpu.env \
+    etc/assistente/kernel-cmdline.txt \
+    etc/systemd/system/assistente-llama.service.d/20-cpu.conf \
     etc/systemd/system/assistente.service \
     etc/systemd/system/assistente-llama.service \
     etc/systemd/system/assistente-hostkeys.service \
@@ -163,6 +166,14 @@ for arquivo in \
         || falha "arquivo ausente no squashfs: /$arquivo"
 done
 log "squashfs contém o sistema, units e SSH"
+
+# Perfil de CPU: garante que o build aplicou hardware.json e que o instalador
+# vai encontrar a cmdline do kernel.
+grep -q 'ASSISTENTE_LLAMA_CPUS' <<<"$(unsquashfs -cat "$SQ" etc/assistente/cpu.env)" \
+    || falha "cpu.env sem ASSISTENTE_LLAMA_CPUS (perfil não aplicado)"
+grep -q 'isolcpus=' <<<"$(unsquashfs -cat "$SQ" etc/assistente/kernel-cmdline.txt)" \
+    || falha "kernel-cmdline.txt sem isolcpus"
+log "perfil de CPU: $(unsquashfs -cat "$SQ" etc/assistente/cpu.env | sed -n 's/^export ASSISTENTE_CPU_PERFIL=//p')"
 
 FSTAB="$(unsquashfs -cat "$SQ" etc/fstab)"
 grep -q 'PARTLABEL=boot' <<<"$FSTAB" || falha "fstab sem PARTLABEL=boot"

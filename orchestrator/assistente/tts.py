@@ -82,7 +82,12 @@ class SintetizadorTTS:
         self.max_chars = cfg.get_int("tts.max_chars_por_sintese", 320)
         self._lock = threading.Lock()
         self._taskset = shutil.which("taskset")
-        self._afinidade = str(cfg.get("tts.cpu_affinity", "") or "")
+        # O perfil de CPU gravado no build (etc/assistente/cpu.env) tem
+        # precedência sobre config.json: assim trocar o hardware não exige
+        # editar dois arquivos.
+        self._afinidade = os.environ.get("ASSISTENTE_TTS_CPUS") or str(
+            cfg.get("tts.cpu_affinity", "") or ""
+        )
         self._engines = self._carregar_motores()
         self._sinteses = 0
         self._disponibilidade: Dict[str, Tuple[float, bool]] = {}

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # =============================================================================
-# start_llama_server.sh - sobe o llama-server preso aos núcleos físicos 0-7.
+# start_llama_server.sh - sobe o llama-server preso aos núcleos de llama.cpp.
 #
-# Regras do AGENTS.md aplicadas aqui:
+# Regras do AGENTS.md aplicadas aqui (perfil padrão xeon-e5-2673v3):
 #   * taskset -c 0-7 (8 núcleos físicos, sem hyper-threads 12-23);
 #   * --mlock (modelo travado na RAM; LimitMEMLOCK=infinity no systemd);
 #   * --cache-prompt (reaproveita o prefixo do prompt entre turnos);
 #   * -t 8 coerente com os 8 núcleos;
 #   * escuta apenas em 127.0.0.1 (o orquestrador é o único cliente).
+#
+# A topologia NÃO é fixa: /etc/assistente/cpu.env (gerado no build a partir de
+# config/hardware.json) define ASSISTENTE_LLAMA_CPUS e ASSISTENTE_LLAMA_THREADS.
+# Sem esse arquivo, valem os defaults do AGENTS.md.
 #
 # O modelo é sempre /models/ativo.gguf (symlink), permitindo troca atômica
 # sem editar este script. Parâmetros vêm de /memoria/config/config.json.
@@ -18,8 +22,14 @@ IFS=$'\n\t'
 CONFIG="${ASSISTENTE_CONFIG:-/memoria/config/config.json}"
 MODELOS="${ASSISTENTE_MODELOS:-/models}"
 BINARIO="${ASSISTENTE_LLAMA_BIN:-/models/llama-server}"
-CPUS="${ASSISTENTE_LLAMA_CPUS:-0-7}"
+CPU_ENV="${ASSISTENTE_CPU_ENV:-/etc/assistente/cpu.env}"
 LOG_DIR="${ASSISTENTE_LOG_DIR:-/memoria/log}"
+
+# Perfil de CPU resolvido no build (isolcpus/affinity/threads).
+# shellcheck disable=SC1090  # arquivo gerado; pode não existir na bancada
+[[ -r "$CPU_ENV" ]] && . "$CPU_ENV"
+
+CPUS="${ASSISTENTE_LLAMA_CPUS:-0-7}"
 
 log(){ printf '[llama %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 morrer(){ printf '[llama %s] ERRO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
@@ -55,7 +65,7 @@ valor_ou() {  # valor_ou <chave> <default>
 
 HOST="127.0.0.1"
 PORTA="$(valor_ou llama.port 8080)"
-THREADS="$(valor_ou llama.threads 8)"
+THREADS="${ASSISTENTE_LLAMA_THREADS:-$(valor_ou llama.threads 8)}"
 CTX="$(valor_ou llama.ctx 4096)"
 MLOCK="$(valor_ou llama.mlock true)"
 CACHE_PROMPT="$(valor_ou llama.cache_prompt true)"

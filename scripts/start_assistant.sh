@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # =============================================================================
-# start_assistant.sh - sobe o orquestrador Python (stdlib) no núcleo 11.
+# start_assistant.sh - sobe o orquestrador Python (stdlib) no núcleo de serviço.
 #
 # * taskset -c 11: CPU de serviço (SO, rede, SSH, ALSA, SQLite, orquestrador);
+#   o número vem de /etc/assistente/cpu.env (perfil de config/hardware.json),
+#   com 11 como default do AGENTS.md para o Xeon E5-2673 v3;
 # * Python do sistema, sem venv e sem pip (regra do projeto);
 # * aguarda opcionalmente /health do llama.cpp antes de iniciar;
 # * não usa PulseAudio/PipeWire: ALSA via aplay é chamado pelo Python.
@@ -12,6 +14,9 @@ IFS=$'\n\t'
 
 RAIZ="${ASSISTENTE_ROOT:-/opt/assistente}"
 CONFIG="${ASSISTENTE_CONFIG:-/memoria/config/config.json}"
+CPU_ENV="${ASSISTENTE_CPU_ENV:-/etc/assistente/cpu.env}"
+# shellcheck disable=SC1090  # arquivo gerado; pode não existir na bancada
+[[ -r "$CPU_ENV" ]] && . "$CPU_ENV"
 CPU="${ASSISTENTE_ORQUESTRADOR_CPU:-11}"
 ESPERAR_LLAMA="${ASSISTENTE_ESPERAR_LLAMA:-1}"
 TIMEOUT_LLAMA="${ASSISTENTE_TIMEOUT_LLAMA:-90}"

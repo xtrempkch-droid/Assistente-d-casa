@@ -5,6 +5,11 @@
 # Substitua:
 #   PARTUUID_SQUASHFS -> partição SATA do squashfs (blkid -s PARTUUID)
 #   UUID_BOOT         -> partição /boot (ext4, kernel + initramfs)
+#
+# Os parâmetros isolcpus/nohz_full/rcu_nocbs abaixo são os do perfil padrão
+# (xeon-e5-2673v3). Para outra CPU, gere a linha com:
+#   ./scripts/perfil_cpu.py cmdline --perfil <nome>
+# O instalador faz isso automaticamente ao gravar o GRUB de destino.
 # =============================================================================
 
 menuentry "Assistente de Casa (imutavel)" --class linux --class gnu-linux {

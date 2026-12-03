@@ -217,6 +217,8 @@ propósito**. O SSH é obrigatório e a chave é embutida no instalador.
 2. opções:
    - `tamanho`: `6G` (padrão) ou maior se quiser margem em `/models`;
    - `suite`: `bookworm`;
+   - `perfil_cpu`: opcional (`xeon-e5-2673v3`, `epyc-16c`, `desktop-8c`,
+     `auto`...). Vazio usa o `perfil_ativo` de `config/hardware.json`;
    - `ssh_public_key`: opcional, sobrescreve a variável;
    - `publicar_release` + `tag`: opcional, publica na Release.
 3. Aguarde ~15–25 min. O workflow:
@@ -245,6 +247,11 @@ vai para a Release, com checksums e metadados.
 > A imagem **não** contém o LLM. Depois de instalar, entre por SSH e rode
 > `sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo.gguf`
 > (ver §4.1 e [TROCA_GGUF.md](./TROCA_GGUF.md)).
+
+> **Hardware diferente?** Preencha `perfil_cpu` (ou edite
+> `config/hardware.json`): o workflow grava `isolcpus`, `taskset`,
+> `CPUAffinity` e `--threads` para a CPU escolhida. Ver
+> [HARDWARE.md](./HARDWARE.md).
 
 **O que o workflow garante sobre o SSH:**
 

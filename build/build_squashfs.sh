@@ -13,6 +13,10 @@
 # Uso:
 #   sudo ./build_squashfs.sh [saida.squashfs] [--fstab=partlabel|uuid|nenhum]
 #   sudo ./build_squashfs.sh [saida.squashfs] [--fstab]      # compat: uuid
+#   sudo ./build_squashfs.sh --perfil=epyc-16c               # outra CPU
+#
+# --perfil sobrescreve o perfil_ativo de config/hardware.json só neste build.
+# Ver docs/HARDWARE.md.
 #
 # --fstab=partlabel (padrão) grava deploy/install/fstab.squashfs: é o modo do
 # sistema instalado em disco, com /boot, /models e /memoria por PARTLABEL.
@@ -27,12 +31,14 @@ ROOTFS="${ASSISTENTE_ROOTFS:-$REPO/build/rootfs}"
 OVERLAY="$REPO/build/overlay"
 SAIDA=""
 FSTAB_MODO="partlabel"
+PERFIL_CPU=""
 
 for arg in "$@"; do
     case "$arg" in
         --fstab) FSTAB_MODO="uuid" ;;
         --fstab=*) FSTAB_MODO="${arg#*=}" ;;
-        -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --perfil=*) PERFIL_CPU="${arg#*=}" ;;
+        -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) SAIDA="$arg" ;;
     esac
 done
@@ -50,6 +56,14 @@ command -v mksquashfs >/dev/null 2>&1 || morrer "mksquashfs ausente (apt install
 [[ -d "$ROOTFS" ]] || morrer "rootfs ausente: $ROOTFS (ver build/README.md)"
 if [[ ! -f "$ROOTFS/etc/os-release" ]]; then
     morrer "$ROOTFS não parece um rootfs Debian (falta etc/os-release). Rode debootstrap primeiro."
+fi
+
+if [[ -n "$PERFIL_CPU" ]]; then
+    python3 "$REPO/scripts/perfil_cpu.py" mostrar --perfil "$PERFIL_CPU" \
+        --config "$REPO/config/hardware.json" >/dev/null \
+        || morrer "perfil de CPU inválido: $PERFIL_CPU (veja: scripts/perfil_cpu.py listar)"
+    export ASSISTENTE_CPU_PERFIL="$PERFIL_CPU"
+    log "perfil de CPU: $PERFIL_CPU (via --perfil)"
 fi
 
 ESTAGIO="$(mktemp -d /tmp/assistente-build.XXXXXX)"
@@ -96,6 +110,18 @@ for unit in ssh.service systemd-networkd.service; do
             "$ESTAGIO/etc/systemd/system/multi-user.target.wants/$unit"
     fi
 done
+
+# Topologia de CPU: resolve config/hardware.json e grava cpu.env, drop-ins de
+# CPUAffinity e a cmdline do kernel. Precisa rodar DEPOIS das units, porque só
+# cria drop-in para unidade existente. /etc é read-only em runtime: isto só
+# pode acontecer no build.
+if [[ -x "$REPO/scripts/aplicar_perfil_cpu.sh" ]]; then
+    log "aplicando perfil de CPU ($(basename "${ASSISTENTE_HARDWARE:-$REPO/config/hardware.json}"))"
+    "$REPO/scripts/aplicar_perfil_cpu.sh" --root "$ESTAGIO" \
+        --config "${ASSISTENTE_HARDWARE:-$REPO/config/hardware.json}"
+else
+    log "AVISO: aplicar_perfil_cpu.sh ausente; topologia fixa do AGENTS.md"
+fi
 
 # Dados persistentes nunca entram na imagem; só os pontos de montagem vazios.
 for proibido in memoria models; do

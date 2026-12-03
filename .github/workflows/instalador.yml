@@ -24,6 +24,10 @@ on:
         description: "Suite Debian (bookworm)"
         required: false
         default: "bookworm"
+      perfil_cpu:
+        description: "Perfil de CPU (xeon-e5-2673v3, epyc-16c, desktop-8c, auto...)"
+        required: false
+        default: ""
       ssh_public_key:
         description: "Chave pública SSH (uma por linha). Vazio usa a variável SSH_PUBLIC_KEY"
         required: false
@@ -114,9 +118,12 @@ jobs:
           TAMANHO: ${{ inputs.tamanho || '6G' }}
           SUITE: ${{ inputs.suite || 'bookworm' }}
           ASSISTENTE_SSH_KEY_FILE: ${{ runner.temp }}/chave.pub
+          PERFIL_CPU: ${{ inputs.perfil_cpu }}
         run: |
           set -euo pipefail
           mkdir -p "$ASSISTENTE_OUT" "$CI_DIR"
+          extra=()
+          [[ -n "$PERFIL_CPU" ]] && extra+=(--perfil-cpu "$PERFIL_CPU")
           sudo env \
             ASSISTENTE_ROOTFS="$ASSISTENTE_ROOTFS" \
             ASSISTENTE_OUT="$ASSISTENTE_OUT" \
@@ -125,6 +132,7 @@ jobs:
             ./deploy/install/criar_usb_instalador.sh \
               --tamanho "$TAMANHO" \
               --suite "$SUITE" \
+              "${extra[@]}" \
               --ssh-key-arquivo "$RUNNER_TEMP/chave.pub"
 
       - name: Validar imagem (GPT, GRUB, SSH, SquashFS)
@@ -162,6 +170,8 @@ jobs:
             --dry-run | tee "$ASSISTENTE_OUT/particionamento.log"
 
       - name: Comprimir e gerar checksums
+        env:
+          PERFIL_CPU: ${{ inputs.perfil_cpu }}
         run: |
           set -euo pipefail
           cd "$ASSISTENTE_OUT"
@@ -170,12 +180,16 @@ jobs:
           sha256sum assistente-instalador.img.zst > SHA256SUMS
           sha256sum assistente-instalador.img >> SHA256SUMS
           FINGERPRINT="$(ssh-keygen -lf "$RUNNER_TEMP/chave.pub" | awk '{print $2}')"
+          PERFIL_RESOLVIDO="$(python3 "$GITHUB_WORKSPACE/scripts/perfil_cpu.py" shell \
+            --perfil "$PERFIL_CPU" --config "$GITHUB_WORKSPACE/config/hardware.json" \
+            | sed -n 's/^export ASSISTENTE_CPU_PERFIL=//p')"
           {
             echo "commit: $GITHUB_SHA"
             echo "run_id: $GITHUB_RUN_ID"
             echo "suite: ${{ inputs.suite || 'bookworm' }}"
             echo "tamanho: ${{ inputs.tamanho || '6G' }}"
             echo "chave_ssh: $FINGERPRINT"
+            echo "perfil_cpu: $PERFIL_RESOLVIDO"
             echo "data: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "--- particoes ---"
             sgdisk -p assistente-instalador.img | sed -n '/Number/,$p'

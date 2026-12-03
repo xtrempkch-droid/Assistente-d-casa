@@ -326,7 +326,19 @@ fi
 PARTUUID_RAIZ="${PARTUUID_RAIZ,,}"
 UUID_BOOT="$(blkid -s UUID -o value "$P3")"
 [[ -n "$UUID_BOOT" ]] || morrer "não foi possível ler o UUID de /boot em $P3"
-PARAMS="ro rootfstype=squashfs isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 transparent_hugepage=madvise nowatchdog loglevel=4 quiet"
+# A topologia de CPU foi resolvida no build (config/hardware.json) e gravada
+# dentro do SquashFS. O instalador apenas reaproveita: assim a mesma mídia
+# instala o perfil que foi realmente construído, sem duplicar regras aqui.
+CMDLINE_PERFIL=""
+if [[ -r "$WORK/raiz/etc/assistente/kernel-cmdline.txt" ]]; then
+    CMDLINE_PERFIL="$(tr -d '\n' < "$WORK/raiz/etc/assistente/kernel-cmdline.txt")"
+fi
+if [[ -z "$CMDLINE_PERFIL" ]]; then
+    aviso "squashfs sem kernel-cmdline.txt; usando a topologia padrão do AGENTS.md"
+    CMDLINE_PERFIL="isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 transparent_hugepage=madvise nowatchdog"
+fi
+PARAMS="ro rootfstype=squashfs $CMDLINE_PERFIL loglevel=4 quiet"
+log "kernel: $PARAMS"
 
 cat > "$WORK/boot/grub/grub.cfg" <<EOF
 set default=0

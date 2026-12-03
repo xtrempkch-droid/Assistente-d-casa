@@ -30,6 +30,27 @@ Ou deixe o GitHub Actions fazer tudo: workflow **Instalador USB**
 O build gera `build/rootfs`, o SquashFS, o live e valida a imagem antes de
 publicar o artifact `.img.zst`.
 
+## Perfil de CPU no build
+
+`build_squashfs.sh` resolve `config/hardware.json` (via
+`scripts/aplicar_perfil_cpu.sh`) e grava dentro da imagem:
+
+```
+/etc/assistente/cpu.env             ASSISTENTE_LLAMA_CPUS, _TTS_CPUS, _LLAMA_THREADS...
+/etc/assistente/kernel-cmdline.txt  isolcpus=..., nohz_full=..., rcu_nocbs=...
+/etc/systemd/system/*.service.d/20-cpu.conf   CPUAffinity
+```
+
+Para gerar a imagem de outra CPU:
+
+```bash
+sudo ./build/build_squashfs.sh --fstab=partlabel      # perfil_ativo do JSON
+sudo ./build/build_squashfs.sh --perfil=epyc-16c      # perfil avulso
+```
+
+O perfil padrão reproduz exatamente o AGENTS.md. Detalhes em
+[../docs/HARDWARE.md](../docs/HARDWARE.md).
+
 ## 1. Rootfs base (Debian 12, x86_64)
 
 O script `deploy/install/preparar_rootfs.sh` faz o debootstrap com os pacotes

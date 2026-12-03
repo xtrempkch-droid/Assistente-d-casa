@@ -17,6 +17,7 @@
 #   sudo ./instalar_no_debian.sh
 #   sudo ./instalar_no_debian.sh --memoria-dev /dev/nvme0n1p1 \
 #        --modelos-dev /dev/sda4 --ssh-key-arquivo /root/id_ed25519.pub
+#   sudo ./instalar_no_debian.sh --perfil-cpu desktop-8c   # outra CPU
 #   ./instalar_no_debian.sh --dry-run
 #
 # Sem --memoria-dev/--modelos-dev, ele usa /memoria e /models já montados ou
@@ -41,6 +42,7 @@ DRY=0
 SEM_APT=0
 FAZER_GRUB=1
 ISOLAR=1
+PERFIL_CPU="${ASSISTENTE_CPU_PERFIL:-}"
 
 log(){ printf '[instalar %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 aviso(){ printf '[instalar %s] AVISO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
@@ -73,6 +75,7 @@ while [[ $# -gt 0 ]]; do
         --sem-apt) SEM_APT=1; shift ;;
         --sem-grub) FAZER_GRUB=0; shift ;;
         --sem-isolamento) ISOLAR=0; shift ;;
+        --perfil-cpu) PERFIL_CPU="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         -h|--help) uso; exit 0 ;;
         *) morrer "argumento desconhecido: $1 (use --help)" ;;
@@ -90,6 +93,13 @@ rodar() {
 [[ $DRY -eq 1 || $EUID -eq 0 ]] || morrer "rode como root (ou use --dry-run)"
 [[ -f /etc/debian_version ]] || morrer "isto espera Debian/Ubuntu (/etc/debian_version ausente)"
 [[ -d "$REPO/orchestrator" ]] || morrer "repositório inválido: $REPO"
+
+if [[ -n "$PERFIL_CPU" ]]; then
+    python3 "$REPO/scripts/perfil_cpu.py" mostrar --perfil "$PERFIL_CPU" \
+        --config "$REPO/config/hardware.json" >/dev/null \
+        || morrer "perfil de CPU inválido: $PERFIL_CPU (veja: scripts/perfil_cpu.py listar)"
+    export ASSISTENTE_CPU_PERFIL="$PERFIL_CPU"
+fi
 
 if [[ -z "$CHAVE_ARQ" && -z "$CHAVE_TEXTO" && -r "$CHAVE_PADRAO" ]]; then
     CHAVE_ARQ="$CHAVE_PADRAO"
@@ -301,10 +311,22 @@ if [[ $DRY -eq 0 ]] && command -v sshd >/dev/null 2>&1; then
 fi
 
 # -- GRUB ---------------------------------------------------------------------
-PARAMS="isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 transparent_hugepage=madvise nowatchdog"
-if [[ $ISOLAR -eq 0 ]]; then
+PARAMS=""
+if [[ $ISOLAR -eq 1 ]]; then
+    # Perfil de config/hardware.json (mesmo resolvedor usado no build imutável).
+    if [[ -r "$REPO/scripts/perfil_cpu.py" ]]; then
+        args_perfil=()
+        [[ -n "$PERFIL_CPU" ]] && args_perfil+=(--perfil "$PERFIL_CPU")
+        PARAMS="$(python3 "$REPO/scripts/perfil_cpu.py" cmdline \
+            --config "$REPO/config/hardware.json" "${args_perfil[@]}" \
+            2>/dev/null || true)"
+    fi
+    [[ -n "$PARAMS" ]] || \
+        PARAMS="isolcpus=0-10 nohz_full=0-10 rcu_nocbs=0-10 transparent_hugepage=madvise nowatchdog"
+else
     PARAMS="transparent_hugepage=madvise nowatchdog"
 fi
+log "perfil de CPU: $PARAMS"
 
 if [[ $FAZER_GRUB -eq 1 ]]; then
     if [[ -f /etc/default/grub ]]; then
@@ -353,6 +375,12 @@ fi
 
 # -- serviços -----------------------------------------------------------------
 log "habilitando serviços"
+# cpu.env + CPUAffinity em /etc (root mutável: dá para aplicar direto).
+if [[ -x "$REPO/scripts/aplicar_perfil_cpu.sh" ]]; then
+    log "aplicando perfil de CPU em /etc/assistente"
+    rodar "$REPO/scripts/aplicar_perfil_cpu.sh" --root / \
+        --config "$REPO/config/hardware.json"
+fi
 rodar systemctl daemon-reload
 for unit in assistente-init.service assistente-hostkeys.service \
             assistente-llama.service assistente.service; do

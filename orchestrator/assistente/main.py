@@ -287,6 +287,34 @@ def cmd_initdb(args: argparse.Namespace) -> int:
 # -----------------------------------------------------------------------------
 # doctor
 # -----------------------------------------------------------------------------
+def _cpus_do_perfil(cfg: Config) -> List[int]:
+    """CPUs esperadas para o orquestrador.
+
+    Precedência: ASSISTENTE_ORQUESTRADOR_CPU (exportado por
+    /etc/assistente/cpu.env via start_assistant.sh) > config.json > 11.
+    """
+    texto = str(os.environ.get("ASSISTENTE_ORQUESTRADOR_CPU", "") or "").strip()
+    if not texto:
+        texto = str(cfg.get("cpu.orquestrador", "") or "").strip()
+    ids: List[int] = []
+    for parte in texto.split(","):
+        parte = parte.strip()
+        if not parte:
+            continue
+        if "-" in parte:
+            inicio, fim = parte.split("-", 1)
+            try:
+                ids.extend(range(int(inicio), int(fim) + 1))
+            except ValueError:
+                return [11]
+        else:
+            try:
+                ids.append(int(parte))
+            except ValueError:
+                return [11]
+    return sorted(set(ids)) or [11]
+
+
 def _checar_escrita(diretorio: Path) -> Optional[str]:
     try:
         diretorio.mkdir(parents=True, exist_ok=True)
@@ -399,8 +427,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     try:
         afinidade = sorted(os.sched_getaffinity(0))
         ok("afinidade atual do processo: %s" % afinidade)
-        if afinidade != [11]:
-            aviso("esperado CPU 11 para o orquestrador (systemd/taskset)")
+        esperado = _cpus_do_perfil(cfg)
+        if afinidade != esperado:
+            aviso(
+                "afinidade difere do perfil: esperado %s, atual %s "
+                "(systemd/taskset; ver /etc/assistente/cpu.env)"
+                % (esperado, afinidade)
+            )
+        else:
+            ok("afinidade coerente com o perfil de CPU (%s)" % esperado)
     except (AttributeError, OSError):
         aviso("não foi possível ler afinidade de CPU")
 
