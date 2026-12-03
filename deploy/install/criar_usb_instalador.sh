@@ -262,7 +262,10 @@ cleanup() {
     set +e
     [[ -n "${TEMP_CHAVE:-}" ]] && rm -f "$TEMP_CHAVE"
     if [[ -n "$MNT" && -d "$MNT" ]]; then
-        for m in esp live; do mountpoint -q "$MNT/$m" && umount "$MNT/$m"; done
+        for m in esp live; do
+            mountpoint -q "$MNT/$m" && umount "$MNT/$m"
+            rmdir "$MNT/$m" 2>/dev/null
+        done
         rmdir "$MNT" 2>/dev/null
     fi
     [[ -n "$LOOP" ]] && losetup -d "$LOOP" 2>/dev/null
@@ -470,7 +473,9 @@ log "sincronizando e desmontando"
 sync
 umount "$MNT/esp"
 umount "$MNT/live"
-rmdir "$MNT"
+# rmdir só remove diretório vazio: os pontos de montagem esp/ e live/ ficam
+# para trás depois do umount e precisam sair antes do diretório raiz.
+rmdir "$MNT/esp" "$MNT/live" "$MNT" 2>/dev/null || true
 MNT=""
 losetup -d "$LOOP"
 LOOP=""
