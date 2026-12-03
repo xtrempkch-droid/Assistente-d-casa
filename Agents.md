@@ -35,7 +35,7 @@ O sistema deve suportar dois modos de entrega de áudio selecionáveis por requi
 1. Estrutura completa de diretórios do projeto (separando build/overlay do sistema imutável, partição /models, partição /memoria e código do orquestrador).
 2. Configuração de boot/kernel e scripts de inicialização com taskset, governador performance e montagem segura das partições.
 3. Esquema SQLite (memoria.db) e arquivos de exemplo para config.json, frases.json e datas.json.
-4. Código modular em Python do orquestrador integrando: cache/memória SQLite, gatilhos com cooldown e sem repetição, busca web, cliente streaming do llama.cpp (com filtro de <think> e limpeza PT-BR), síntese de voz (Kokoro-82M) e saída de áudio via ALSA local ou envio pela rede para terminal remoto.
+4. Código modular em Python ( puro sem uso do pip) do orquestrador integrando: cache/memória SQLite, gatilhos com cooldown e sem repetição, busca web, cliente streaming do llama.cpp (com filtro de <think> e limpeza PT-BR), síntese de voz (Kokoro-82M) e saída de áudio via ALSA local ou envio pela rede para terminal remoto.
 5. Instruções claras de como testar na bancada e como fazer a única manutenção futura prevista (trocar o .gguf via SSH).
 
 Escreva um código limpo, bem comentado, funcional e pronto para evolução, explicando brevemente as escolhas de cada módulo.
