@@ -18,12 +18,14 @@
 # =============================================================================
 set -euo pipefail
 IFS=$'\n\t'
+export DEBIAN_FRONTEND=noninteractive
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ROOTFS="$REPO/build/rootfs"
+ROOTFS="${ASSISTENTE_ROOTFS:-$REPO/build/rootfs}"
 SUITE="bookworm"
 MIRROR="http://deb.debian.org/debian"
 COMPONENTES="${ASSISTENTE_COMPONENTES:-main,contrib,non-free-firmware}"
+CACHE_DIR="${ASSISTENTE_DEBOOTSTRAP_CACHE:-}"
 FORCAR=0
 DRY=0
 
@@ -41,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --suite) SUITE="$2"; shift 2 ;;
         --mirror) MIRROR="$2"; shift 2 ;;
+        --cache-dir) CACHE_DIR="$2"; shift 2 ;;
         --forcar) FORCAR=1; shift ;;
         --dry-run) DRY=1; shift ;;
         -h|--help) uso; exit 0 ;;
@@ -49,6 +52,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $DRY -eq 1 ]]; then
+    echo "rootfs:   $ROOTFS"
+    echo "cache:    ${CACHE_DIR:-<nenhum>}"
     echo "debootstrap --variant=minbase --components=$COMPONENTES --include=$PACOTES $SUITE $ROOTFS $MIRROR"
     echo "chroot $ROOTFS: criar usuário assistente, timezone, initramfs squashfs"
     command -v debootstrap >/dev/null 2>&1 || echo "FALTANDO: debootstrap (apt install debootstrap)"
@@ -69,9 +74,15 @@ if [[ -d "$ROOTFS" && -n "$(ls -A "$ROOTFS" 2>/dev/null)" ]]; then
     fi
 fi
 
-mkdir -p "$REPO/build/out"
+mkdir -p "$(dirname "$ROOTFS")"
+DEBOOT_ARGS=(--variant=minbase --components="$COMPONENTES" --include="$PACOTES")
+if [[ -n "$CACHE_DIR" ]]; then
+    mkdir -p "$CACHE_DIR"
+    DEBOOT_ARGS+=(--cache-dir="$CACHE_DIR")
+    log "cache de .deb: $CACHE_DIR"
+fi
 log "debootstrap $SUITE em $ROOTFS (pode baixar ~150 MB)"
-debootstrap --variant=minbase --components="$COMPONENTES" --include="$PACOTES" "$SUITE" "$ROOTFS" "$MIRROR"
+debootstrap "${DEBOOT_ARGS[@]}" "$SUITE" "$ROOTFS" "$MIRROR"
 
 log "configurando rootfs"
 printf 'assistente\n' > "$ROOTFS/etc/hostname"
@@ -86,6 +97,7 @@ printf 'America/Sao_Paulo\n' > "$ROOTFS/etc/timezone"
 
 # Usuário do serviço: shell /bin/bash somente para manutenção via chave,
 # sem sudo amplo (apenas swap_gguf.sh), no grupo audio.
+chroot "$ROOTFS" groupadd -f audio 2>/dev/null || true
 if ! grep -q '^assistente:' "$ROOTFS/etc/passwd"; then
     chroot "$ROOTFS" useradd -m -d /home/assistente -s /bin/bash -G audio assistente
 fi
@@ -131,6 +143,9 @@ fi
 # SSH habilitado (chaves são geradas em /memoria no primeiro boot).
 ln -sfn /lib/systemd/system/ssh.service \
     "$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service"
+# Sem desktop: multi-user é o alvo padrão.
+ln -sfn /lib/systemd/system/multi-user.target \
+    "$ROOTFS/etc/systemd/system/default.target"
 
 log "gerando initramfs (com squashfs)"
 for fs in dev dev/pts proc sys; do

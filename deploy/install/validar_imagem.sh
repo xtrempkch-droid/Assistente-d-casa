@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# =============================================================================
+# validar_imagem.sh - verifica a imagem do pendrive antes de publicá-la.
+#
+# Checa GPT, partições, FAT32/ESP, ext4 do live, GRUB UEFI+BIOS, kernel,
+# instalador, chave SSH embutida e o SquashFS interno (systemd, SSH, fstab,
+# sudoers e ausência de dados em /memoria e /models).
+#
+# Uso (root, pois usa loop/mount):
+#   sudo ./validar_imagem.sh --imagem build/out/assistente-instalador.img
+#   sudo ./validar_imagem.sh --imagem ... --sem-efi --sem-bios
+#   ./validar_imagem.sh --imagem ... --dry-run    # só o plano
+#
+# Códigos: 0 tudo OK; 1 falha de validação; 2 uso/ambiente.
+# =============================================================================
+set -euo pipefail
+IFS=$'\n\t'
+
+IMAGEM=""
+EXIGIR_EFI=1
+EXIGIR_BIOS=1
+EXIGIR_CHAVE=1
+DRY=0
+LOOP=""
+MNT=""
+
+log(){ printf '[validar %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+falha(){ printf '[validar %s] FALHA: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
+aviso(){ printf '[validar %s] AVISO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+
+uso() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --imagem) IMAGEM="$2"; shift 2 ;;
+        --sem-efi) EXIGIR_EFI=0; shift ;;
+        --sem-bios) EXIGIR_BIOS=0; shift ;;
+        --sem-chave) EXIGIR_CHAVE=0; shift ;;
+        --dry-run) DRY=1; shift ;;
+        -h|--help) uso; exit 0 ;;
+        *) falha "argumento desconhecido: $1 (use --help)" ;;
+    esac
+done
+
+[[ -n "$IMAGEM" ]] || falha "informe --imagem"
+[[ -f "$IMAGEM" ]] || falha "imagem não encontrada: $IMAGEM"
+
+if [[ $DRY -eq 1 ]]; then
+    echo "imagem: $IMAGEM"
+    echo "EFI: $EXIGIR_EFI | BIOS: $EXIGIR_BIOS | chave SSH: $EXIGIR_CHAVE"
+    exit 0
+fi
+
+(( $(stat -c '%s' "$IMAGEM") > 1024 * 1024 * 1024 )) || falha "imagem pequena demais"
+
+for t in losetup sgdisk partprobe blkid lsblk udevadm mount umount unsquashfs e2fsck fsck.vfat; do
+    command -v "$t" >/dev/null 2>&1 || falha "ferramenta ausente: $t"
+done
+[[ $EUID -eq 0 ]] || falha "rode como root (usa losetup/mount)"
+
+cleanup() {
+    set +e
+    if [[ -n "$MNT" && -d "$MNT" ]]; then
+        mountpoint -q "$MNT/esp" && umount "$MNT/esp"
+        mountpoint -q "$MNT/live" && umount "$MNT/live"
+        rmdir "$MNT" 2>/dev/null
+    fi
+    [[ -n "$LOOP" ]] && losetup -d "$LOOP" 2>/dev/null
+}
+trap cleanup EXIT
+
+log "verificando tabela GPT"
+sgdisk -v "$IMAGEM" | tail -3
+sgdisk -p "$IMAGEM" | sed -n '1,12p'
+
+modprobe loop 2>/dev/null || true
+LOOP="$(losetup -Pf --show "$IMAGEM")"
+partprobe "$LOOP" 2>/dev/null || true
+udevadm settle || true
+sleep 1
+if [[ "$LOOP" =~ [0-9]$ ]]; then
+    P1="${LOOP}p1"; P2="${LOOP}p2"; P3="${LOOP}p3"
+else
+    P1="${LOOP}1"; P2="${LOOP}2"; P3="${LOOP}3"
+fi
+[[ -b "$P1" && -b "$P2" && -b "$P3" ]] || falha "partições esperadas não existem em $LOOP"
+
+tipo1="$(lsblk -no PARTTYPE "$P1" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"
+tipo2="$(lsblk -no PARTTYPE "$P2" 2>/dev/null | tr 'A-F' 'a-f' | tr -d '[:space:]')"
+[[ "$tipo1" == "21686148-6449-6e6f-744e-656564454649" ]] \
+    || falha "p1 não é bios_grub (PARTTYPE=$tipo1)"
+[[ "$tipo2" == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" ]] \
+    || falha "p2 não é ESP (PARTTYPE=$tipo2)"
+log "p1=bios_grub p2=ESP p3=live"
+
+log "verificando sistemas de arquivos"
+fsck.vfat -n "$P2" >/dev/null || falha "FAT32 da ESP inválida"
+e2fsck -fn "$P3" >/dev/null || falha "ext4 do live inválido"
+
+MNT="$(mktemp -d /tmp/validar-imagem.XXXXXX)"
+mkdir -p "$MNT/live" "$MNT/esp"
+mount -o ro "$P2" "$MNT/esp"
+mount -o ro "$P3" "$MNT/live"
+
+if [[ $EXIGIR_EFI -eq 1 ]]; then
+    [[ -s "$MNT/esp/EFI/BOOT/BOOTX64.EFI" ]] || falha "BOOTX64.EFI ausente na ESP"
+    [[ -s "$MNT/esp/EFI/BOOT/grub.cfg" ]] || falha "bridge grub.cfg ausente na ESP"
+    grep -q '^search ' "$MNT/esp/EFI/BOOT/grub.cfg" || falha "bridge grub.cfg sem search"
+    log "GRUB UEFI presente"
+fi
+if [[ $EXIGIR_BIOS -eq 1 ]]; then
+    # boot.img no MBR começa com assinatura 0x55AA no offset 510.
+    assinatura="$(dd if="$IMAGEM" bs=1 skip=510 count=2 status=none | od -An -tx1 | tr -d ' \n')"
+    [[ "$assinatura" == "55aa" ]] || falha "MBR sem assinatura de boot (BIOS)"
+    [[ -s "$MNT/live/boot/grub/i386-pc/core.img" ]] || aviso "core.img não encontrado no live"
+    log "GRUB BIOS presente"
+fi
+
+[[ -s "$MNT/live/boot/vmlinuz" ]] || falha "kernel do live ausente"
+[[ -s "$MNT/live/boot/initrd.img" ]] || falha "initramfs do live ausente"
+[[ -s "$MNT/live/boot/grub/grub.cfg" ]] || falha "grub.cfg do live ausente"
+UUID_LIVE="$(blkid -s UUID -o value "$P3")"
+[[ -n "$UUID_LIVE" ]] || falha "live sem UUID"
+grep -q "root=UUID=$UUID_LIVE" "$MNT/live/boot/grub/grub.cfg" \
+    || falha "grub.cfg do live não aponta para root=UUID=$UUID_LIVE"
+
+for arquivo in instalar_em_disco.sh ensure_ssh_hostkeys.sh \
+               run_instalador.sh assistente-root.squashfs LEIA-ME.txt; do
+    [[ -s "$MNT/live/opt/instalador/$arquivo" ]] \
+        || falha "arquivo ausente no live: /opt/instalador/$arquivo"
+done
+bash -n "$MNT/live/opt/instalador/instalar_em_disco.sh" \
+    || falha "instalador com erro de sintaxe"
+bash -n "$MNT/live/opt/instalador/run_instalador.sh" \
+    || falha "run_instalador.sh com erro de sintaxe"
+grep -q 'SSH é obrigatório' "$MNT/live/opt/instalador/instalar_em_disco.sh" \
+    || falha "instalador não exige SSH"
+
+if [[ $EXIGIR_CHAVE -eq 1 ]]; then
+    [[ -s "$MNT/live/opt/instalador/chave.pub" ]] || falha "chave SSH não embutida"
+    grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+' \
+        "$MNT/live/opt/instalador/chave.pub" || falha "chave SSH embutida inválida"
+    log "chave SSH embutida: $(ssh-keygen -lf "$MNT/live/opt/instalador/chave.pub" | awk '{print $2}')"
+fi
+
+SQ="$MNT/live/opt/instalador/assistente-root.squashfs"
+unsquashfs -s "$SQ" >/dev/null || falha "squashfs interno inválido"
+LISTA="$(unsquashfs -l "$SQ")"
+for arquivo in \
+    opt/assistente/orchestrator/assistente/main.py \
+    opt/assistente/scripts/swap_gguf.sh \
+    opt/assistente/deploy/install/instalar_em_disco.sh \
+    etc/fstab \
+    etc/machine-id \
+    etc/systemd/system/assistente.service \
+    etc/systemd/system/assistente-llama.service \
+    etc/systemd/system/assistente-hostkeys.service \
+    etc/systemd/system/ssh.service.d/10-assistente.conf \
+    etc/ssh/sshd_config.d/10-assistente.conf \
+    etc/ssh/sshd_config.d/20-assistente-keys.conf \
+    etc/sudoers.d/assistente-gguf; do
+    grep -q "squashfs-root/$arquivo$" <<<"$LISTA" \
+        || falha "arquivo ausente no squashfs: /$arquivo"
+done
+log "squashfs contém o sistema, units e SSH"
+
+FSTAB="$(unsquashfs -cat "$SQ" etc/fstab)"
+grep -q 'PARTLABEL=boot' <<<"$FSTAB" || falha "fstab sem PARTLABEL=boot"
+grep -q 'PARTLABEL=models' <<<"$FSTAB" || falha "fstab sem PARTLABEL=models"
+grep -q 'PARTLABEL=memoria' <<<"$FSTAB" || falha "fstab sem PARTLABEL=memoria"
+log "fstab PARTLABEL OK"
+
+PERM_SUDO="$(unsquashfs -ll "$SQ" | awk '
+    $NF ~ /\/etc\/sudoers.d\/assistente-gguf$/ {print $1; exit}
+')"
+[[ "$PERM_SUDO" == "-r--r-----" ]] || falha "modo do sudoers inválido: $PERM_SUDO"
+log "sudoers 0440 OK"
+
+TAM_MACHINE="$(unsquashfs -cat "$SQ" etc/machine-id | wc -c | tr -d ' \n')"
+[[ "$TAM_MACHINE" -eq 0 ]] || falha "machine-id deveria estar vazio (root imutável)"
+log "machine-id vazio OK"
+
+# Dados persistentes nunca podem entrar na imagem.
+if grep -Eq '^squashfs-root/(memoria|models)/.' <<<"$LISTA"; then
+    falha "a imagem contém dados em /memoria ou /models"
+fi
+log "/memoria e /models vazios OK"
+
+if [[ $EXIGIR_EFI -eq 1 && $EXIGIR_BIOS -eq 1 ]]; then
+    log "boot UEFI + BIOS OK"
+fi
+log "VALIDAÇÃO CONCLUÍDA COM SUCESSO"

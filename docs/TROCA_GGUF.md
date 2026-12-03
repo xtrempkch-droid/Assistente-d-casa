@@ -4,6 +4,10 @@ O sistema foi desenhado para que esta seja a **única** manutenção prevista:
 trocar o modelo sem reinstalar a imagem, sem editar scripts e com rollback
 automático se o novo modelo não carregar.
 
+> A imagem do instalador **não inclui** o `.gguf` (pesos são grandes e
+> específicos). Depois de instalar o sistema e entrar por SSH com a chave
+> cadastrada no build, use este guia para colocar o modelo em `/models`.
+
 ## 1. Acesso
 
 O SSH aceita apenas chave Ed25519; não há senha nem login root direto. O

@@ -290,9 +290,15 @@ POST /v1/ask
 
 ## 14. Segurança
 
-- SSH: somente Ed25519, `PermitRootLogin no`, `AllowUsers assistente`; sudo
-  restrito a `swap_gguf.sh` (ver `deploy/etc/ssh/...`). Host keys e
-  `authorized_keys` ficam em `/memoria/etc/ssh`, fora da raiz imutável.
+- SSH: **obrigatório e somente chave** (`PasswordAuthentication no`,
+  `PermitRootLogin no`, `AllowUsers assistente`). Sudo é restrito a
+  `swap_gguf.sh`. Host keys e `authorized_keys` ficam em `/memoria/etc/ssh`,
+  fora da raiz imutável; `assistente-hostkeys.service` roda antes do
+  `ssh.service` (drop-in `ssh.service.d/10-assistente.conf`).
+- Build da mídia: o workflow `.github/workflows/instalador.yml` constrói,
+  valida e publica a imagem `.img` no GitHub Actions. A chave pública vem da
+  variável `SSH_PUBLIC_KEY` (ou do input do workflow) e é embutida no
+  instalador; sem ela o build falha.
 - Serviço systemd: usuário sem privilégios, `ProtectSystem=strict`,
   `NoNewPrivileges`, escrita apenas em `/memoria`, acesso a `/dev/snd`.
 - `/models` e `/memoria`: `nosuid,nodev`; `/memoria` também `noexec`.

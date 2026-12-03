@@ -32,6 +32,8 @@ AGENTS.md.
 
 ```
 .
+├── .github/workflows/
+│   └── instalador.yml         # build da imagem do pendrive no GitHub Actions
 ├── AGENTS.md                  # especificação oficial
 ├── README.md
 ├── boot/
@@ -51,7 +53,7 @@ AGENTS.md.
 ├── deploy/
 │   ├── systemd/               # init, llama, orquestrador, hostkeys, TTS (exemplo)
 │   ├── etc/                   # asound.conf, sshd, sysctl, journald
-│   ├── install/               # instalador Debian e imagem de pendrive
+│   ├── install/               # prep rootfs, instalador Debian, .img, validação
 │   ├── models/README.md       # layout da partição /models
 │   └── memoria/README.md      # layout/permissões/backup de /memoria
 ├── docs/
@@ -71,8 +73,8 @@ AGENTS.md.
 │   ├── swap_gguf.sh           # troca atômica do modelo + rollback
 │   ├── bench.sh               # latência ponta a ponta
 │   ├── healthcheck.sh         # /v1/health para cron/monitoração
-│   ├── backup_memoria.sh      # snapshot SQLite + JSONs
 │   ├── ensure_ssh_hostkeys.sh # host keys persistentes em /memoria
+│   ├── backup_memoria.sh      # snapshot SQLite + JSONs
 │   ├── check_audio.sh         # teste ALSA (tom 440 Hz)
 │   └── fake_llama.py          # llama.cpp falso para bancada
 └── terminals/
@@ -159,17 +161,35 @@ sudo reboot
 
 **B. Sistema imutável em pendrive** (root SquashFS, como no AGENTS.md):
 
+A forma recomendada é deixar o GitHub Actions construir a imagem:
+
+1. cadastre a variável `SSH_PUBLIC_KEY` (sua chave **pública** Ed25519);
+2. Actions → **Instalador USB** → `Run workflow`;
+3. baixe o artifact `assistente-instalador`, confira o `SHA256SUMS` e grave:
+
+```bash
+zstd -d assistente-instalador.img.zst -o assistente-instalador.img
+sudo dd if=assistente-instalador.img of=/dev/sdX bs=8M status=progress conv=fsync
+```
+
+O build local continua disponível:
+
 ```bash
 sudo ./deploy/install/preparar_rootfs.sh
 sudo ./build/build_squashfs.sh --fstab=partlabel
-sudo ./deploy/install/criar_usb_instalador.sh --tamanho 6G
+sudo ./deploy/install/criar_usb_instalador.sh --tamanho 6G \
+     --ssh-key-arquivo ~/.ssh/id_ed25519.pub
 sudo dd if=build/out/assistente-instalador.img of=/dev/sdX \
      bs=8M status=progress conv=fsync
 ```
 
 O pendrive abre o instalador no `tty1`, particiona o SATA (bios_grub, ESP,
 /boot, raiz SquashFS, /models) e o NVMe (/memoria), instala GRUB UEFI+BIOS e
-configura o SSH. Depois do primeiro boot:
+grava sua chave SSH. **Sem chave SSH o build/instalação aborta** — não existe
+acesso por senha nem root direto.
+
+O LLM não cabe na imagem: depois do primeiro boot, entre por SSH e rode
+`sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo.gguf`. Depois:
 
 ```bash
 curl -s http://127.0.0.1:8787/v1/health

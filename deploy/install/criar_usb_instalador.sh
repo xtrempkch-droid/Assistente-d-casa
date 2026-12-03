@@ -28,12 +28,18 @@
 # =============================================================================
 set -euo pipefail
 IFS=$'\n\t'
+export DEBIAN_FRONTEND=noninteractive
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SAIDA="$REPO/build/out/assistente-instalador.img"
+SAIDA="${ASSISTENTE_OUT:-$REPO/build/out}/assistente-instalador.img"
 TAMANHO="5G"
-SQUASHFS="$REPO/build/out/assistente-root.squashfs"
-ROOTFS="$REPO/build/rootfs"
+SUITE="bookworm"
+SQUASHFS="${ASSISTENTE_OUT:-$REPO/build/out}/assistente-root.squashfs"
+ROOTFS="${ASSISTENTE_ROOTFS:-$REPO/build/rootfs}"
+CACHE_DIR="${ASSISTENTE_DEBOOTSTRAP_CACHE:-}"
+CHAVE_ARQ=""
+CHAVE_TEXTO="${ASSISTENTE_SSH_KEY:-}"
+CHAVE_PADRAO="${ASSISTENTE_SSH_KEY_FILE:-$REPO/deploy/install/chave.pub}"
 PULAR_ROOTFS=0
 DRY=0
 SEM_EFI=0
@@ -43,13 +49,33 @@ log(){ printf '[usb %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 aviso(){ printf '[usb %s] AVISO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 morrer(){ printf '[usb %s] ERRO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
 
+validar_chave() {
+    local arquivo="$1" linha invalidas=0 validas=0
+    [[ -s "$arquivo" ]] || return 1
+    while IFS= read -r linha || [[ -n "$linha" ]]; do
+        linha="${linha%$'\r'}"
+        [[ -z "${linha// }" ]] && continue
+        if [[ "$linha" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+ ]]; then
+            validas=$((validas + 1))
+        else
+            printf 'linha de chave inválida: %.60s\n' "$linha" >&2
+            invalidas=$((invalidas + 1))
+        fi
+    done < "$arquivo"
+    [[ $invalidas -eq 0 && $validas -gt 0 ]]
+}
+
 uso() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --saida) SAIDA="$2"; shift 2 ;;
         --tamanho) TAMANHO="$2"; shift 2 ;;
+        --suite) SUITE="$2"; shift 2 ;;
         --squashfs) SQUASHFS="$2"; shift 2 ;;
+        --ssh-key-arquivo) CHAVE_ARQ="$2"; shift 2 ;;
+        --ssh-key) CHAVE_TEXTO="$2"; shift 2 ;;
+        --cache-dir) CACHE_DIR="$2"; shift 2 ;;
         --pular-rootfs) PULAR_ROOTFS=1; shift ;;
         --sem-efi) SEM_EFI=1; shift ;;
         --sem-bios) SEM_BIOS=1; shift ;;
@@ -62,13 +88,33 @@ done
 TAM_MIB=$(( $(numfmt --from=iec "$TAMANHO") / 1048576 ))
 [[ $TAM_MIB -gt 0 ]] || morrer "tamanho inválido: $TAMANHO"
 
+TEMP_CHAVE=""
+trap '[[ -n "$TEMP_CHAVE" ]] && rm -f "$TEMP_CHAVE"' EXIT
+if [[ -z "$CHAVE_ARQ" && -n "$CHAVE_TEXTO" ]]; then
+    TEMP_CHAVE="$(mktemp /tmp/assistente-chave.XXXXXX)"
+    printf '%s\n' "$CHAVE_TEXTO" > "$TEMP_CHAVE"
+    chmod 0600 "$TEMP_CHAVE"
+    CHAVE_ARQ="$TEMP_CHAVE"
+fi
+if [[ -z "$CHAVE_ARQ" && -r "$CHAVE_PADRAO" ]]; then
+    CHAVE_ARQ="$CHAVE_PADRAO"
+fi
+if [[ -n "$CHAVE_ARQ" && ! -r "$CHAVE_ARQ" ]]; then
+    morrer "chave pública ilegível: $CHAVE_ARQ"
+fi
+if [[ -n "$CHAVE_ARQ" ]] && ! validar_chave "$CHAVE_ARQ"; then
+    morrer "chave SSH inválida (use ssh-ed25519, ssh-rsa ou ecdsa)"
+fi
+
 if [[ $DRY -eq 1 ]]; then
     echo "Plano:"
     echo "  rootfs:   $ROOTFS"
     echo "  squashfs: $SQUASHFS"
+    echo "  cache:    ${CACHE_DIR:-<nenhum>}"
     echo "  imagem:   $SAIDA ($TAM_MIB MiB)"
-    echo "  live:     Debian bookworm + instalador + squashfs"
+    echo "  live:     Debian $SUITE + instalador + squashfs"
     echo "  boot:     GRUB UEFI removível + BIOS"
+    echo "  chave SSH: ${CHAVE_ARQ:-AUSENTE (obrigatória para gerar a imagem)}"
     if [[ -f "$SQUASHFS" ]]; then
         echo "  squashfs existente: $(du -h "$SQUASHFS" | cut -f1)"
     else
@@ -98,6 +144,9 @@ fi
 if [[ $EUID -ne 0 ]]; then
     morrer "rode como root"
 fi
+if [[ -z "$CHAVE_ARQ" ]]; then
+    morrer "SSH é obrigatório: passe --ssh-key-arquivo, --ssh-key ou crie $CHAVE_PADRAO"
+fi
 
 FERRAMENTAS=(debootstrap mksquashfs sgdisk partprobe mkfs.vfat mkfs.ext4 losetup rsync truncate blkid grub-install numfmt)
 for t in "${FERRAMENTAS[@]}"; do
@@ -114,7 +163,9 @@ fi
 if [[ $PULAR_ROOTFS -eq 0 ]]; then
     if [[ ! -f "$ROOTFS/etc/os-release" ]]; then
         log "rootfs ausente; rodando preparar_rootfs.sh (debootstrap)"
-        "$REPO/deploy/install/preparar_rootfs.sh"
+        args_rootfs=(--suite "$SUITE")
+        [[ -n "$CACHE_DIR" ]] && args_rootfs+=(--cache-dir "$CACHE_DIR")
+        "$REPO/deploy/install/preparar_rootfs.sh" "${args_rootfs[@]}"
     fi
     log "gerando SquashFS do sistema"
     "$REPO/build/build_squashfs.sh" --fstab=partlabel "$SQUASHFS"
@@ -139,6 +190,7 @@ LOOP=""
 MNT=""
 cleanup() {
     set +e
+    [[ -n "${TEMP_CHAVE:-}" ]] && rm -f "$TEMP_CHAVE"
     if [[ -n "$MNT" && -d "$MNT" ]]; then
         for m in esp live; do mountpoint -q "$MNT/$m" && umount "$MNT/$m"; done
         rmdir "$MNT" 2>/dev/null
@@ -178,13 +230,19 @@ mount "$P2" "$MNT/esp"
 
 # -- 3. sistema live mínimo ---------------------------------------------------
 PACOTES="systemd,systemd-sysv,initramfs-tools,linux-image-amd64,\
-grub-efi-amd64-bin,grub-pc-bin,gdisk,parted,dosfstools,e2fsprogs,\
-squashfs-tools,util-linux,rsync,kbd,console-setup,openssh-client,\
-curl,ca-certificates,nano,less,file,firmware-linux-free"
+grub-efi-amd64-bin,grub-pc-bin,grub2-common,mtools,gdisk,parted,\
+dosfstools,e2fsprogs,squashfs-tools,util-linux,rsync,kbd,console-setup,\
+openssh-client,curl,ca-certificates,nano,less,file,kmod,firmware-linux-free"
 
+DEBOOT_ARGS=(--variant=minbase --include="$PACOTES")
+if [[ -n "$CACHE_DIR" ]]; then
+    mkdir -p "$CACHE_DIR"
+    DEBOOT_ARGS+=(--cache-dir="$CACHE_DIR")
+    log "cache de .deb: $CACHE_DIR"
+fi
 log "debootstrap do sistema live (pode baixar ~200 MB)"
-DEBIAN_FRONTEND=noninteractive debootstrap --variant=minbase \
-    --include="$PACOTES" bookworm "$MNT/live" http://deb.debian.org/debian
+DEBIAN_FRONTEND=noninteractive debootstrap "${DEBOOT_ARGS[@]}" \
+    "$SUITE" "$MNT/live" http://deb.debian.org/debian
 
 UUID_LIVE="$(blkid -s UUID -o value "$P3")"
 [[ -n "$UUID_LIVE" ]] || morrer "sem UUID para a partição live"
@@ -218,7 +276,23 @@ chroot "$MNT/live" passwd -l root >/dev/null 2>&1 || true
 install -d -m 0755 "$MNT/live/opt/instalador"
 install -m 0755 "$REPO/deploy/install/instalar_em_disco.sh" "$MNT/live/opt/instalador/"
 install -m 0755 "$REPO/scripts/ensure_ssh_hostkeys.sh" "$MNT/live/opt/instalador/"
+cat > "$MNT/live/opt/instalador/run_instalador.sh" <<'EOF'
+#!/usr/bin/env bash
+# Executado pelo instalador.service no tty1. Após o instalador, deixa um shell
+# root de manutenção (sem login/PAM, já que o root do live é bloqueado).
+set -u
+/opt/instalador/instalar_em_disco.sh
+echo
+echo "Instalador encerrado. Shell de manutenção (root) no tty1."
+echo "Para reinstalar: /opt/instalador/instalar_em_disco.sh"
+exec /bin/bash
+EOF
+chmod 0755 "$MNT/live/opt/instalador/run_instalador.sh"
 install -m 0644 "$SQUASHFS" "$MNT/live/opt/instalador/assistente-root.squashfs"
+install -m 0644 "$CHAVE_ARQ" "$MNT/live/opt/instalador/chave.pub"
+HASH_CHAVE="$(sha256sum "$MNT/live/opt/instalador/chave.pub" | awk '{print $1}')"
+FINGERPRINT="$(ssh-keygen -lf "$MNT/live/opt/instalador/chave.pub" 2>/dev/null | awk '{print $2}' || true)"
+log "chave SSH embutida: ${FINGERPRINT:-sha256:$HASH_CHAVE}"
 cat > "$MNT/live/opt/instalador/LEIA-ME.txt" <<'EOF'
 Instalador do Assistente de Casa
 ================================
@@ -230,22 +304,37 @@ Ele apaga os discos escolhidos. Confira com `lsblk` antes.
 A instalação é offline; modelo .gguf, Piper e Kokoro são instalados depois.
 EOF
 
-# Autologin root no tty1 + execução automática do instalador.
-install -d -m 0755 "$MNT/live/etc/systemd/system/getty@tty1.service.d"
-cat > "$MNT/live/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<'EOF'
+# Instalador como serviço no tty1 (sem login/PAM): funciona mesmo com root
+# bloqueado e garante que o instalador sempre abre após o boot.
+install -d -m 0755 "$MNT/live/etc/systemd/system/multi-user.target.wants"
+cat > "$MNT/live/etc/systemd/system/instalador.service" <<'EOF'
+[Unit]
+Description=Instalador do Assistente de Casa (tty1)
+After=systemd-user-sessions.service
+Conflicts=getty@tty1.service
+
 [Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin root --noclear %I $TERM
+Type=idle
+ExecStart=/opt/instalador/run_instalador.sh
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=no
+Restart=no
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
 EOF
-cat > "$MNT/live/root/.bash_profile" <<'EOF'
-if [ "$(tty)" = "/dev/tty1" ] && [ -z "${ASSISTENTE_INSTALADOR:-}" ]; then
-    export ASSISTENTE_INSTALADOR=1
-    /opt/instalador/instalar_em_disco.sh
-    echo
-    echo "Instalador encerrado. Shell de manutenção. Para reiniciar:"
-    echo "  /opt/instalador/instalar_em_disco.sh"
-fi
-EOF
+ln -sfn ../instalador.service "$MNT/live/etc/systemd/system/multi-user.target.wants/instalador.service"
+# Sem desktop: o alvo padrão é multi-user, onde o instalador está pendurado.
+ln -sfn /lib/systemd/system/multi-user.target \
+    "$MNT/live/etc/systemd/system/default.target"
+# Impede que o getty dispute o tty1 com o instalador.
+ln -sfn /dev/null "$MNT/live/etc/systemd/system/getty@tty1.service"
 cat > "$MNT/live/etc/issue" <<'EOF'
 Assistente de Casa - Instalador
 Digite o disco interno quando solicitado. `lsblk` mostra os discos.
@@ -264,16 +353,26 @@ INITRD_NOME="$(basename "$(printf '%s\n' "${inits[@]}" | sort -V | tail -1)")"
 cp "$MNT/live/boot/$KERNEL_NOME" "$MNT/live/boot/vmlinuz"
 cp "$MNT/live/boot/$INITRD_NOME" "$MNT/live/boot/initrd.img"
 
+BOOT_OK=0
 if [[ $SEM_EFI -eq 0 ]]; then
     log "instalando GRUB UEFI removível no ESP"
-    grub-install --target=x86_64-efi --efi-directory="$MNT/esp" \
-        --boot-directory="$MNT/live/boot" --removable --no-nvram
+    if grub-install --target=x86_64-efi --efi-directory="$MNT/esp" \
+        --boot-directory="$MNT/live/boot" --removable --no-nvram; then
+        BOOT_OK=1
+    else
+        aviso "GRUB UEFI falhou"
+    fi
 fi
 if [[ $SEM_BIOS -eq 0 ]]; then
     log "instalando GRUB BIOS no loop"
-    grub-install --target=i386-pc --boot-directory="$MNT/live/boot" \
-        --recheck "$LOOP"
+    if grub-install --target=i386-pc --boot-directory="$MNT/live/boot" \
+        --recheck "$LOOP"; then
+        BOOT_OK=1
+    else
+        aviso "GRUB BIOS falhou"
+    fi
 fi
+(( BOOT_OK == 1 )) || morrer "nenhum bootloader foi instalado"
 
 mkdir -p "$MNT/live/boot/grub"
 cat > "$MNT/live/boot/grub/grub.cfg" <<EOF
@@ -292,6 +391,16 @@ menuentry "Instalador (modo seguro, sem KMS)" {
     initrd /boot/initrd.img
 }
 EOF
+
+# Em UEFI removível, o grubx64.efi procura grub.cfg em /EFI/BOOT na ESP.
+# Este bridge aponta para o grub.cfg real na partição live.
+if [[ -d "$MNT/esp/EFI/BOOT" ]]; then
+    cat > "$MNT/esp/EFI/BOOT/grub.cfg" <<EOF
+search --no-floppy --fs-uuid --set=root $UUID_LIVE
+set prefix=(\$root)/boot/grub
+configfile \$prefix/grub.cfg
+EOF
+fi
 
 log "sincronizando e desmontando"
 sync

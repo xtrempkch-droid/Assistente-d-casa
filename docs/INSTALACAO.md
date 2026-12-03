@@ -161,8 +161,9 @@ partição raiz em uso.
 ### 2.6 SSH: teste antes de reiniciar
 
 O drop-in `10-assistente.conf` permite **somente** o usuário `assistente`, e o
-script **não** recarrega o ssh (para não derrubar sua sessão atual). Antes de
-reiniciar, abra outro terminal e teste:
+script **não** recarrega o ssh (para não derrubar sua sessão atual). O script
+**aborta** se nenhuma chave pública for informada: não existe instalação sem
+SSH. Antes de reiniciar, abra outro terminal e teste:
 
 ```bash
 ssh -i ~/.ssh/id_ed25519 assistente@<ip-da-maquina>
@@ -193,7 +194,72 @@ ss -lntp | grep 8787
 
 ## 3. Rota B — pendrive instalador (sistema imutável)
 
-### 3.1 Máquina de build
+### 3.0 Imagem pronta pelo GitHub Actions (recomendado)
+
+O repositório traz o workflow [`.github/workflows/instalador.yml`](../.github/workflows/instalador.yml),
+que constrói, valida e publica a imagem do pendrive. Não é preciso debootstrap
+nem root na sua máquina; tudo roda no runner do GitHub.
+
+**Pré-requisito obrigatório (SSH):** cadastre sua chave **pública** como
+variável do repositório:
+
+1. GitHub → `Settings` → `Secrets and variables` → `Actions` → aba
+   **Variables** → `New repository variable`;
+2. nome `SSH_PUBLIC_KEY`, valor com o conteúdo de `~/.ssh/id_ed25519.pub`
+   (uma chave por linha; **nunca** cole a chave privada).
+
+Sem essa variável (ou sem o input `ssh_public_key`), o workflow **falha de
+propósito**. O SSH é obrigatório e a chave é embutida no instalador.
+
+**Rodar o build:**
+
+1. GitHub → aba **Actions** → workflow **Instalador USB** → `Run workflow`;
+2. opções:
+   - `tamanho`: `6G` (padrão) ou maior se quiser margem em `/models`;
+   - `suite`: `bookworm`;
+   - `ssh_public_key`: opcional, sobrescreve a variável;
+   - `publicar_release` + `tag`: opcional, publica na Release.
+3. Aguarde ~15–25 min. O workflow:
+   - gera `build/rootfs` + `assistente-root.squashfs`;
+   - monta o Debian live, embute o instalador e a chave;
+   - instala GRUB UEFI (removível) + BIOS;
+   - valida GPT, FAT32, ext4, GRUB, chave, SquashFS, units, fstab e sudoers;
+   - testa o cálculo de particionamento em um disco em branco (dry-run);
+   - comprime com zstd e gera `SHA256SUMS`/`METADADOS.txt`.
+
+**Baixar e gravar:**
+
+```bash
+# artifact "assistente-instalador" (retenção de 14 dias)
+unzip assistente-instalador.zip
+sha256sum -c SHA256SUMS
+zstd -d assistente-instalador.img.zst -o assistente-instalador.img
+lsblk -o NAME,SIZE,MODEL,TRAN
+sudo dd if=assistente-instalador.img of=/dev/sdX bs=8M status=progress conv=fsync
+sync
+```
+
+Em tags `v*` (ex.: `git tag v1.0.0 && git push origin v1.0.0`) a imagem também
+vai para a Release, com checksums e metadados.
+
+> A imagem **não** contém o LLM. Depois de instalar, entre por SSH e rode
+> `sudo /opt/assistente/scripts/swap_gguf.sh /tmp/modelo.gguf`
+> (ver §4.1 e [TROCA_GGUF.md](./TROCA_GGUF.md)).
+
+**O que o workflow garante sobre o SSH:**
+
+- a chave pública vai para `/opt/instalador/chave.pub` na mídia;
+- o instalador aborta se não houver chave (não existe instalação sem SSH);
+- a chave é gravada em `/memoria/etc/ssh/authorized_keys/assistente`;
+- host keys são geradas em `/memoria/etc/ssh` (root imutável);
+- `ssh.service` tem drop-in `Requires=assistente-hostkeys.service`;
+- `PasswordAuthentication no`, `PermitRootLogin no`, `AllowUsers assistente`;
+- sudo libera **somente** `swap_gguf.sh`.
+
+Se você precisa de mais de uma chave, separe por linha; o instalador remove
+duplicatas e valida o formato.
+
+### 3.1 Máquina de build (alternativa local)
 
 Use um Debian/Ubuntu (pode ser uma VM) com espaço em disco e rede:
 

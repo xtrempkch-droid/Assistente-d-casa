@@ -21,8 +21,14 @@ O caminho automatizado completo está em
 ```bash
 sudo ./deploy/install/preparar_rootfs.sh          # cria build/rootfs
 sudo ./build/build_squashfs.sh --fstab=partlabel  # gera build/out/*.squashfs
-sudo ./deploy/install/criar_usb_instalador.sh     # gera o .img do pendrive
+sudo ./deploy/install/criar_usb_instalador.sh \
+     --ssh-key-arquivo ~/.ssh/id_ed25519.pub     # gera o .img do pendrive
 ```
+
+Ou deixe o GitHub Actions fazer tudo: workflow **Instalador USB**
+(`.github/workflows/instalador.yml`), com a variável `SSH_PUBLIC_KEY`.
+O build gera `build/rootfs`, o SquashFS, o live e valida a imagem antes de
+publicar o artifact `.img.zst`.
 
 ## 1. Rootfs base (Debian 12, x86_64)
 

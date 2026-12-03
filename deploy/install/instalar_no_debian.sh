@@ -36,6 +36,7 @@ MEMORIA_DEV=""
 MODELOS_DEV=""
 CHAVE_ARQ=""
 CHAVE_TEXTO="${ASSISTENTE_SSH_KEY:-}"
+CHAVE_PADRAO="${ASSISTENTE_SSH_KEY_FILE:-$REPO/deploy/install/chave.pub}"
 DRY=0
 SEM_APT=0
 FAZER_GRUB=1
@@ -44,6 +45,22 @@ ISOLAR=1
 log(){ printf '[instalar %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 aviso(){ printf '[instalar %s] AVISO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 morrer(){ printf '[instalar %s] ERRO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
+
+validar_chave() {
+    local arquivo="$1" linha invalidas=0 validas=0
+    [[ -s "$arquivo" ]] || return 1
+    while IFS= read -r linha || [[ -n "$linha" ]]; do
+        linha="${linha%$'\r'}"
+        [[ -z "${linha// }" ]] && continue
+        if [[ "$linha" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+ ]]; then
+            validas=$((validas + 1))
+        else
+            printf 'linha de chave inválida: %.60s\n' "$linha" >&2
+            invalidas=$((invalidas + 1))
+        fi
+    done < "$arquivo"
+    [[ $invalidas -eq 0 && $validas -gt 0 ]]
+}
 
 uso() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
@@ -73,6 +90,20 @@ rodar() {
 [[ $DRY -eq 1 || $EUID -eq 0 ]] || morrer "rode como root (ou use --dry-run)"
 [[ -f /etc/debian_version ]] || morrer "isto espera Debian/Ubuntu (/etc/debian_version ausente)"
 [[ -d "$REPO/orchestrator" ]] || morrer "repositório inválido: $REPO"
+
+if [[ -z "$CHAVE_ARQ" && -z "$CHAVE_TEXTO" && -r "$CHAVE_PADRAO" ]]; then
+    CHAVE_ARQ="$CHAVE_PADRAO"
+fi
+if [[ -n "$CHAVE_ARQ" ]]; then
+    [[ -r "$CHAVE_ARQ" ]] || morrer "chave pública ilegível: $CHAVE_ARQ"
+    validar_chave "$CHAVE_ARQ" || morrer "chave SSH inválida em $CHAVE_ARQ"
+fi
+if [[ -z "$CHAVE_ARQ" && -z "$CHAVE_TEXTO" && $DRY -eq 0 && -t 0 ]]; then
+    read -r -p "Cole a chave pública SSH (obrigatória): " CHAVE_TEXTO
+fi
+if [[ -z "$CHAVE_ARQ" && -z "$CHAVE_TEXTO" && $DRY -eq 0 ]]; then
+    morrer "SSH é obrigatório: use --ssh-key-arquivo, --ssh-key ou ASSISTENTE_SSH_KEY"
+fi
 
 PACOTES=(python3 alsa-utils curl ca-certificates openssh-server util-linux rsync squashfs-tools)
 faltantes=()
@@ -249,9 +280,14 @@ elif [[ -n "$CHAVE_TEXTO" ]]; then
         printf '%s\n' "$CHAVE_TEXTO" >> "$CHAVES"
     fi
 fi
-if [[ $DRY -eq 0 && -s "$CHAVES" ]]; then
+if [[ $DRY -eq 0 ]]; then
+    if [[ ! -s "$CHAVES" ]]; then
+        morrer "SSH é obrigatório, mas nenhuma chave ficou instalada em $CHAVES"
+    fi
     sort -u -o "$CHAVES" "$CHAVES"
+    validar_chave "$CHAVES" || morrer "a chave instalada não é uma chave pública válida"
     chmod 0644 "$CHAVES"
+    chown root:root "$CHAVES" 2>/dev/null || true
     log "chave SSH instalada em $CHAVES"
 fi
 
@@ -322,6 +358,9 @@ for unit in assistente-init.service assistente-hostkeys.service \
             assistente-llama.service assistente.service; do
     rodar systemctl enable "$unit"
 done
+if systemctl list-unit-files ssh.service >/dev/null 2>&1; then
+    rodar systemctl enable ssh.service
+fi
 rodar systemctl daemon-reload
 
 cat <<EOF

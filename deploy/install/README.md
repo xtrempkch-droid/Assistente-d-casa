@@ -1,6 +1,6 @@
 # deploy/install - instalação em máquina real
 
-Quatro scripts, em ordem de uso:
+Cinco scripts, em ordem de uso:
 
 | Script | Onde roda | Para que serve |
 |---|---|---|
@@ -8,6 +8,7 @@ Quatro scripts, em ordem de uso:
 | `criar_usb_instalador.sh` | build (root) | gera `build/out/assistente-instalador.img` |
 | `instalar_no_debian.sh` | alvo (root) | instala sobre um Debian 12 já existente |
 | `instalar_em_disco.sh` | pendrive live (root) | grava o sistema no disco interno |
+| `validar_imagem.sh` | build/CI (root) | valida GPT, GRUB, SSH e SquashFS |
 
 O guia completo, com BIOS, particionamento, validação e troubleshooting, está
 em [../../docs/INSTALACAO.md](../../docs/INSTALACAO.md).
@@ -26,12 +27,27 @@ O script nunca formata um disco que você não passou explicitamente.
 
 ## Caminho imutável (pendrive)
 
+**No GitHub Actions (recomendado):** cadastre a variável `SSH_PUBLIC_KEY`
+(chave pública), rode o workflow **Instalador USB** e baixe o artifact
+`assistente-instalador` (`.img.zst` + `SHA256SUMS` + `METADADOS.txt`).
+O workflow valida GPT/GRUB/SSH/SquashFS antes de publicar e falha se não
+houver chave SSH.
+
+**Local:**
+
 ```bash
 sudo ./preparar_rootfs.sh
 sudo ../../build/build_squashfs.sh --fstab=partlabel
-sudo ./criar_usb_instalador.sh --tamanho 6G
+sudo ./criar_usb_instalador.sh --tamanho 6G \
+     --ssh-key-arquivo ~/.ssh/id_ed25519.pub
 sudo dd if=../../build/out/assistente-instalador.img of=/dev/sdX \
      bs=8M status=progress conv=fsync
+```
+
+Validação local da imagem (root, usa loop/mount):
+
+```bash
+sudo ./validar_imagem.sh --imagem ../../build/out/assistente-instalador.img
 ```
 
 A saída é uma imagem **raw** (`.img`), não ISO: grave com `dd` (Rufus em modo

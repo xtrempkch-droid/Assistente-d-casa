@@ -28,3 +28,9 @@ build/out/
 
 # Sessões locais
 .assistente-bench/
+
+# Chave pública usada no build local (não versionar)
+/deploy/install/chave.pub
+
+# Build efêmero do workflow (GitHub Actions)
+/.ci/

@@ -23,7 +23,7 @@ set -euo pipefail
 IFS=$'\n\t'
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ROOTFS="$REPO/build/rootfs"
+ROOTFS="${ASSISTENTE_ROOTFS:-$REPO/build/rootfs}"
 OVERLAY="$REPO/build/overlay"
 SAIDA=""
 FSTAB_MODO="partlabel"
@@ -36,7 +36,7 @@ for arg in "$@"; do
         *) SAIDA="$arg" ;;
     esac
 done
-SAIDA="${SAIDA:-$REPO/build/out/assistente-root.squashfs}"
+SAIDA="${SAIDA:-${ASSISTENTE_OUT:-$REPO/build/out}/assistente-root.squashfs}"
 
 log(){ printf '[build %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 morrer(){ printf '[build %s] ERRO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
@@ -88,6 +88,13 @@ for unit in assistente-init.service assistente-llama.service \
             assistente.service assistente-hostkeys.service; do
     ln -sfn "/etc/systemd/system/$unit" \
         "$ESTAGIO/etc/systemd/system/multi-user.target.wants/$unit"
+done
+# Garante SSH e rede mesmo se o rootfs base não os habilitou.
+for unit in ssh.service systemd-networkd.service; do
+    if [[ -e "$ESTAGIO/lib/systemd/system/$unit" ]]; then
+        ln -sfn "/lib/systemd/system/$unit" \
+            "$ESTAGIO/etc/systemd/system/multi-user.target.wants/$unit"
+    fi
 done
 
 # Dados persistentes nunca entram na imagem; só os pontos de montagem vazios.

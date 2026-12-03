@@ -30,6 +30,7 @@ MEM_DISCO=""
 MEM_SATA_MIB=0          # >0 = cria /memoria no proprio SATA (sem NVMe)
 CHAVE_ARQ=""
 CHAVE_TEXTO="${ASSISTENTE_SSH_KEY:-}"
+CHAVE_PADRAO="$AQUI/chave.pub"
 SIM=0
 DRY=0
 SEM_EFI=0
@@ -38,6 +39,22 @@ SEM_BIOS=0
 log(){ printf '[instalador %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 aviso(){ printf '[instalador %s] AVISO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 morrer(){ printf '[instalador %s] ERRO: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
+
+validar_chave() {
+    local arquivo="$1" linha invalidas=0 validas=0
+    [[ -s "$arquivo" ]] || return 1
+    while IFS= read -r linha || [[ -n "$linha" ]]; do
+        linha="${linha%$'\r'}"
+        [[ -z "${linha// }" ]] && continue
+        if [[ "$linha" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+ ]]; then
+            validas=$((validas + 1))
+        else
+            printf 'linha de chave inválida: %.60s\n' "$linha" >&2
+            invalidas=$((invalidas + 1))
+        fi
+    done < "$arquivo"
+    [[ $invalidas -eq 0 && $validas -gt 0 ]]
+}
 
 uso() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
@@ -57,6 +74,27 @@ while [[ $# -gt 0 ]]; do
         *) morrer "argumento desconhecido: $1 (use --help)" ;;
     esac
 done
+
+# A chave pode vir do argumento, do ambiente, da mídia (chave.pub gerada pelo
+# workflow) ou ser digitada. SSH é obrigatório: sem chave, não instala.
+if [[ -z "$CHAVE_ARQ" && -z "$CHAVE_TEXTO" && -r "$CHAVE_PADRAO" ]]; then
+    CHAVE_ARQ="$CHAVE_PADRAO"
+fi
+trap '[[ -n "${TEMP_CHAVE:-}" ]] && rm -f "$TEMP_CHAVE"' EXIT
+if [[ -n "$CHAVE_ARQ" ]]; then
+    [[ -r "$CHAVE_ARQ" ]] || morrer "chave pública ilegível: $CHAVE_ARQ"
+    validar_chave "$CHAVE_ARQ" || morrer "chave SSH inválida em $CHAVE_ARQ"
+fi
+if [[ -z "$CHAVE_ARQ" && -n "$CHAVE_TEXTO" ]]; then
+    TEMP_CHAVE_TXT="$(mktemp /tmp/assistente-chave.XXXXXX)"
+    printf '%s\n' "$CHAVE_TEXTO" > "$TEMP_CHAVE_TXT"
+    if ! validar_chave "$TEMP_CHAVE_TXT"; then
+        rm -f "$TEMP_CHAVE_TXT"
+        morrer "chave SSH inválida em ASSISTENTE_SSH_KEY/--ssh-key"
+    fi
+    CHAVE_ARQ="$TEMP_CHAVE_TXT"
+    TEMP_CHAVE="$TEMP_CHAVE_TXT"
+fi
 
 [[ $DRY -eq 1 || $EUID -eq 0 ]] || morrer "rode como root (ou use --dry-run)"
 [[ -f "$SQUASHFS" ]] || morrer "squashfs não encontrado: $SQUASHFS (use --squashfs)"
@@ -84,7 +122,14 @@ if [[ -z "$DISCO" ]]; then
 fi
 [[ -n "$DISCO" ]] || morrer "nenhum disco informado"
 [[ -b "$DISCO" ]] || morrer "$DISCO não é um dispositivo de bloco"
-[[ "$(lsblk -dno TYPE "$DISCO")" == "disk" ]] || morrer "$DISCO não é um disco inteiro (passe /dev/sdX, não partição)"
+tipo_disco="$(lsblk -dno TYPE "$DISCO")"
+if [[ "$tipo_disco" != "disk" ]]; then
+    if [[ $DRY -eq 1 && "$tipo_disco" == "loop" ]]; then
+        aviso "$DISCO é loop; aceito apenas em --dry-run (teste de particionamento)"
+    else
+        morrer "$DISCO não é um disco inteiro (passe /dev/sdX, não partição)"
+    fi
+fi
 
 if [[ -z "$MEM_DISCO" && "$MEM_SATA_MIB" -eq 0 ]]; then
     echo
@@ -169,6 +214,11 @@ echo "==========================="
 echo
 
 if [[ $DRY -eq 1 ]]; then
+    if [[ -n "$CHAVE_ARQ" ]]; then
+        log "chave SSH: $CHAVE_ARQ"
+    else
+        aviso "sem chave SSH: o build real vai abortar (SSH é obrigatório)"
+    fi
     log "dry-run: nenhum comando destrutivo executado"
     exit 0
 fi
@@ -219,6 +269,7 @@ mkfs.ext4 -q -F -L memoria "$MEM_PART"
 WORK="$(mktemp -d /tmp/assistente-install.XXXXXX)"
 cleanup() {
     set +e
+    [[ -n "${TEMP_CHAVE:-}" ]] && rm -f "$TEMP_CHAVE"
     for m in memoria esp raiz boot; do
         mountpoint -q "$WORK/$m" && umount "$WORK/$m"
     done
@@ -317,23 +368,32 @@ else
 fi
 
 CHAVES="$WORK/memoria/etc/ssh/authorized_keys/assistente"
-install -d -m 0755 "$(dirname "$CHAVES")"
+install -d -m 0755 "$WORK/memoria/etc/ssh" "$(dirname "$CHAVES")"
+if [[ ! -s "$WORK/memoria/etc/ssh/ssh_host_ed25519_key" ]]; then
+    ssh-keygen -q -t ed25519 -N "" \
+        -C "assistente@instalador" \
+        -f "$WORK/memoria/etc/ssh/ssh_host_ed25519_key" \
+        || morrer "não foi possível gerar a host key SSH"
+    chmod 0600 "$WORK/memoria/etc/ssh/ssh_host_ed25519_key"
+    chmod 0644 "$WORK/memoria/etc/ssh/ssh_host_ed25519_key.pub"
+fi
+
 if [[ -n "$CHAVE_ARQ" ]]; then
-    [[ -r "$CHAVE_ARQ" ]] || morrer "chave pública ilegível: $CHAVE_ARQ"
     cat "$CHAVE_ARQ" >> "$CHAVES"
 elif [[ -n "$CHAVE_TEXTO" ]]; then
     printf '%s\n' "$CHAVE_TEXTO" >> "$CHAVES"
 elif [[ -t 0 ]]; then
-    read -r -p "Cole a chave pública SSH (Enter para pular): " chave
+    read -r -p "Cole a chave pública SSH (obrigatória): " chave
     [[ -n "$chave" ]] && printf '%s\n' "$chave" >> "$CHAVES"
 fi
-if [[ -s "$CHAVES" ]]; then
-    sort -u -o "$CHAVES" "$CHAVES"
-    chmod 0644 "$CHAVES"
-    log "chave SSH gravada em /memoria/etc/ssh/authorized_keys/assistente"
-else
-    aviso "sem chave SSH; instale uma em /memoria/etc/ssh/authorized_keys/assistente"
+if [[ ! -s "$CHAVES" ]]; then
+    morrer "SSH é obrigatório: forneça --ssh-key-arquivo/--ssh-key ou embarque chave.pub na mídia"
 fi
+sort -u -o "$CHAVES" "$CHAVES"
+validar_chave "$CHAVES" || morrer "a chave fornecida não é uma chave pública válida"
+chmod 0644 "$CHAVES"
+chown root:root "$CHAVES" 2>/dev/null || true
+log "chave SSH gravada em /memoria/etc/ssh/authorized_keys/assistente"
 
 cat > "$WORK/memoria/etc/instalacao.json" <<EOF
 {
@@ -354,5 +414,5 @@ sync
 echo
 log "instalação concluída"
 log "remova o pendrive e reinicie; ajuste a ordem de boot no BIOS se necessário"
-log "SSH: assistente@<ip> (chave Ed25519), após o serviço subir"
+log "SSH: assistente@<ip> (somente chave pública), após o serviço subir"
 log "se o sistema não bootar: use o menu 'sem isolamento' ou o console serial"
