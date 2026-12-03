@@ -193,9 +193,15 @@ fi
 # Valida o perfil ANTES de gastar 20 minutos de debootstrap.
 if [[ -n "$PERFIL_CPU" ]]; then
     [[ -r "$REPO/scripts/perfil_cpu.py" ]] || morrer "resolvedor ausente: scripts/perfil_cpu.py"
-    python3 "$REPO/scripts/perfil_cpu.py" mostrar --perfil "$PERFIL_CPU" \
-        --config "$REPO/config/hardware.json" >/dev/null \
+    perfil_json="$(python3 "$REPO/scripts/perfil_cpu.py" mostrar --perfil "$PERFIL_CPU" \
+        --config "$REPO/config/hardware.json")" \
         || morrer "perfil de CPU inválido: $PERFIL_CPU (veja: scripts/perfil_cpu.py listar)"
+    # `auto` lê a topologia DESTA máquina. Em build cruzado (CI, notebook) o
+    # aviso do resolvedor é a única chance de notar o perfil errado antes do
+    # debootstrap — não engolir.
+    aviso_perfil="$(printf '%s' "$perfil_json" | python3 -c \
+        'import json,sys; print(json.load(sys.stdin).get("aviso", ""))')"
+    [[ -z "$aviso_perfil" ]] || aviso "$aviso_perfil"
     export ASSISTENTE_CPU_PERFIL="$PERFIL_CPU"
 fi
 

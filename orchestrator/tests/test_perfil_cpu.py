@@ -140,7 +140,69 @@ class TestTodosOsPerfis(unittest.TestCase):
                 )
 
 
+class TestAutoDeclarado(unittest.TestCase):
+    """`auto:N` declara os núcleos do DESTINO; é o modo do CI."""
+
+    def test_auto_12_reproduz_o_agents(self):
+        valores = shell_dict("--perfil", "auto:12", "--config", str(CONFIG))
+        self.assertEqual(valores["ASSISTENTE_CPU_PERFIL"], "auto-12c")
+        self.assertEqual(valores["ASSISTENTE_LLAMA_CPUS"], "0-7")
+        self.assertEqual(valores["ASSISTENTE_TTS_CPUS"], "8-10")
+        self.assertEqual(valores["ASSISTENTE_ORQUESTRADOR_CPU"], "11")
+        self.assertEqual(valores["ASSISTENTE_LLAMA_THREADS"], "8")
+
+    def test_auto_8(self):
+        valores = shell_dict("--perfil", "auto:8", "--config", str(CONFIG))
+        self.assertEqual(valores["ASSISTENTE_LLAMA_CPUS"], "0-4")
+        self.assertEqual(valores["ASSISTENTE_TTS_CPUS"], "5-6")
+        self.assertEqual(valores["ASSISTENTE_ORQUESTRADOR_CPU"], "7")
+
+    def test_auto_N_independe_da_maquina_de_build(self):
+        # Mesmo com sysfs de 4 núcleos (runner pequeno), auto:12 gera o alvo.
+        with tempfile.TemporaryDirectory() as tmp:
+            criar_sysfs(tmp, [[i] for i in range(4)])
+            dados = mostrar(
+                "--perfil", "auto:12", "--config", str(CONFIG), "--sysfs", tmp
+            )
+            self.assertEqual(dados["perfil"], "auto-12c")
+            self.assertEqual(dados["cpus_llama"], "0-7")
+            self.assertEqual(dados["deteccao"], "indices")
+            self.assertIn("auto:12", dados["aviso"])
+
+    def test_auto_N_igual_ao_build_usa_sysfs(self):
+        # Build na própria máquina do tamanho declarado: mapeamento real vale.
+        with tempfile.TemporaryDirectory() as tmp:
+            criar_sysfs(tmp, [[i, i + 4] for i in range(4)])  # 4 núcleos, 8 CPUs
+            dados = mostrar(
+                "--perfil", "auto:4", "--config", str(CONFIG), "--sysfs", tmp
+            )
+            self.assertEqual(dados["deteccao"], "sysfs")
+            # 4 núcleos -> 2 llama.cpp, 1 TTS, 1 SO (layout proporcional).
+            self.assertEqual(dados["cpus_llama"], "0-1")
+            self.assertEqual(dados["cpus_tts"], "2")
+            self.assertEqual(dados["cpus_orquestrador"], "3")
+
+    def test_auto_2_explica_como_corrigir(self):
+        saida = rodar("shell", "--perfil", "auto:2", "--config", str(CONFIG))
+        self.assertEqual(2, saida.returncode)
+        self.assertIn("auto:N", saida.stderr)
+
+    def test_auto_invalido(self):
+        saida = rodar("shell", "--perfil", "auto:abc", "--config", str(CONFIG))
+        self.assertEqual(2, saida.returncode)
+        self.assertIn("auto:N", saida.stderr)
+
+
 class TestDeteccao(unittest.TestCase):
+    def test_auto_em_runner_pequeno_sugere_auto_N(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            criar_sysfs(tmp, [[i, i + 2] for i in range(2)])  # 2 núcleos
+            saida = rodar(
+                "shell", "--perfil", "auto", "--config", str(CONFIG), "--sysfs", tmp
+            )
+            self.assertEqual(2, saida.returncode)
+            self.assertIn("auto:N", saida.stderr)
+
     def test_auto_com_8_nucleos(self):
         with tempfile.TemporaryDirectory() as tmp:
             criar_sysfs(tmp, [[i] for i in range(8)])
@@ -174,6 +236,15 @@ class TestDeteccao(unittest.TestCase):
             self.assertEqual(dados["deteccao"], "indices")
             self.assertIn("12", dados["aviso"])
             self.assertEqual(dados["cpus_llama"], "0-7")
+
+    def test_auto_12_estavel_em_maquina_maior(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            criar_sysfs(tmp, [[i] for i in range(14)])
+            valores = shell_dict(
+                "--perfil", "auto:12", "--config", str(CONFIG), "--sysfs", tmp
+            )
+            self.assertEqual(valores["ASSISTENTE_LLAMA_CPUS"], "0-7")
+            self.assertEqual(valores["ASSISTENTE_ORQUESTRADOR_CPU"], "11")
 
     def test_detectar_informa_nucleos_fisicos(self):
         with tempfile.TemporaryDirectory() as tmp:

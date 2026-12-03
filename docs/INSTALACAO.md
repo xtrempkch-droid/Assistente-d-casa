@@ -218,7 +218,9 @@ propósito**. O SSH é obrigatório e a chave é embutida no instalador.
    - `tamanho`: `6G` (padrão) ou maior se quiser margem em `/models`;
    - `suite`: `bookworm`;
    - `perfil_cpu`: opcional (`xeon-e5-2673v3`, `epyc-16c`, `desktop-8c`,
-     `auto`...). Vazio usa o `perfil_ativo` de `config/hardware.json`;
+     `auto:N`...). Vazio usa o `perfil_ativo` de `config/hardware.json`.
+     **Não use `auto` no CI:** ele leria os núcleos do runner (2 físicos).
+     Use `auto:12` para o Xeon E5-2673 v3;
    - `ssh_public_key`: opcional, sobrescreve a variável;
    - `publicar_release` + `tag`: opcional, publica na Release.
 3. Aguarde ~15–25 min. O workflow:

@@ -189,7 +189,12 @@ def gerar_perfil_auto(nucleos):
     """
     if nucleos < 3:
         raise ErroPerfil(
-            "deteccao automatica precisa de >= 3 nucleos fisicos (achei %d)" % nucleos
+            "layout automatico precisa de >= 3 nucleos fisicos (recebi %d). "
+            "Se esta maquina e apenas a de BUILD (CI, notebook), o alvo tem "
+            "outro tamanho: use auto:N com os nucleos fisicos da maquina de "
+            "DESTINO (ex.: auto:12 para o Xeon E5-2673 v3), ou escolha um "
+            "perfil de config/hardware.json. Veja: perfil_cpu.py listar"
+            % nucleos
         )
     tts = min(3, max(1, nucleos // 4))
     llama = nucleos - tts - 1
@@ -245,27 +250,67 @@ def _validar(perfil, nome):
 def resolver(cfg, nome=None, sysfs="/sys"):
     nome = (nome or cfg.get("perfil_ativo") or PERFIL_PADRAO).strip()
     mapa = mapa_nucleos_fisicos(sysfs)
-    aviso = ""
+    avisos = []
+    # Só é seguro usar os IDs lógicos desta máquina quando ela é a própria
+    # máquina de destino. Em build cruzado (CI, notebook) vale o layout
+    # canônico: núcleo físico i -> CPU lógica i.
+    usar_sysfs = True
 
-    if nome == "auto":
-        if not mapa:
-            raise ErroPerfil(
-                "perfil_ativo='auto' mas a topologia em %s nao foi encontrada" % sysfs
+    if nome == "auto" or nome.startswith("auto:"):
+        # "auto"  -> usa a topologia DESTA maquina (build na propria maquina
+        #            de destino, ou bancada).
+        # "auto:N" -> declara o numero de nucleos fisicos do DESTINO. E o modo
+        #            do CI/notebook, onde a maquina de build e menor que o alvo.
+        if ":" in nome:
+            _, _, texto = nome.partition(":")
+            try:
+                nucleos = int(texto.strip())
+            except ValueError:
+                raise ErroPerfil(
+                    "%r invalido: use auto (detecta nesta maquina) ou "
+                    "auto:N (N = nucleos fisicos do DESTINO, ex.: auto:12)"
+                    % nome
+                )
+            perfil = gerar_perfil_auto(nucleos)
+            nome = "auto-%dc" % nucleos
+            if not mapa or len(mapa) != nucleos:
+                usar_sysfs = False
+                if mapa:
+                    avisos.append(
+                        "declarado auto:%d, mas esta maquina tem %d nucleos "
+                        "fisicos: gerando para o alvo, com IDs canonicos"
+                        % (nucleos, len(mapa))
+                    )
+                else:
+                    avisos.append(
+                        "auto:%d sem topologia local: usando IDs canonicos"
+                        % nucleos
+                    )
+        else:
+            if not mapa:
+                raise ErroPerfil(
+                    "perfil 'auto' precisa da topologia em %s, que nao foi "
+                    "encontrada. Declare o alvo: auto:N (ex.: auto:12)" % sysfs
+                )
+            perfil = gerar_perfil_auto(len(mapa))
+            avisos.append(
+                "'auto' usou os %d nucleos fisicos DESTA maquina. Se ela e "
+                "apenas a de build, use auto:N com o tamanho do alvo" % len(mapa)
             )
-        perfil = gerar_perfil_auto(len(mapa))
-        nome = "auto-%dc" % len(mapa)
+            nome = "auto-%dc" % len(mapa)
     else:
         perfis = cfg["perfis"]
         if nome not in perfis:
             disponiveis = ", ".join(sorted(perfis))
             raise ErroPerfil(
-                "perfil %r nao existe em hardware.json (disponiveis: %s)" % (nome, disponiveis)
+                "perfil %r nao existe em hardware.json (disponiveis: %s, "
+                "auto, auto:N)" % (nome, disponiveis)
             )
         perfil = perfis[nome]
 
     n, grupos = _validar(perfil, nome)
 
-    if mapa and len(mapa) >= n:
+    if usar_sysfs and mapa and len(mapa) >= n:
         origem = "sysfs"
         mapa_uso = mapa[:n]
         ids = {chave: [mapa_uso[i] for i in valores] for chave, valores in grupos.items()}
@@ -273,13 +318,12 @@ def resolver(cfg, nome=None, sysfs="/sys"):
         origem = "indices"
         ids = grupos
         if mapa:
-            aviso = (
+            avisos.append(
                 "topologia local tem %d nucleos, perfil %r pede %d: usando indices "
-                "fisicos como IDs logicos (build para outra maquina?)"
-                % (len(mapa), nome, n)
+                "fisicos como IDs logicos" % (len(mapa), nome, n)
             )
         else:
-            aviso = "topologia nao detectada em %s: usando indices fisicos" % sysfs
+            avisos.append("topologia nao detectada em %s: usando indices fisicos" % sysfs)
 
     isolados = sorted(set(ids["llama"]) | set(ids["tts"]))
     threads = int(perfil["llama"].get("threads") or len(ids["llama"]))
@@ -299,7 +343,7 @@ def resolver(cfg, nome=None, sysfs="/sys"):
         "threads_llama": threads,
         "governador": perfil.get("governador", "performance"),
         "modelo_recomendado": perfil.get("modelo_recomendado", ""),
-        "aviso": aviso,
+        "aviso": "; ".join(avisos),
     }
 
 
@@ -377,8 +421,11 @@ def main(argv=None):
                         perfil.get("modelo_recomendado", ""),
                     )
                 )
-            if ativo == "auto":
-                print("* auto             detecta no build/instalacao")
+            if ativo.startswith("auto"):
+                print("* %-15s %s" % (ativo, "detecta/declara os nucleos do alvo"))
+            print()
+            print("auto        usa os nucleos fisicos DESTA maquina (build no alvo)")
+            print("auto:N      N = nucleos fisicos do DESTINO (CI/notebook)")
             return 0
 
         res = resolver(cfg, args.perfil or None, args.sysfs)

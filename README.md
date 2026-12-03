@@ -309,7 +309,7 @@ Você deve ver a variável `SSH_PUBLIC_KEY` listada. Se estiver na aba
 |---|---|---|
 | `tamanho` | `6G` (padrão) | só se quiser mais espaço em `/models` na imagem; **não é o tamanho do download** |
 | `suite` | `bookworm` | deixe como está |
-| `perfil_cpu` | vazio | preencha se a CPU não for o Xeon E5-2673 v3 (ver [HARDWARE.md](./docs/HARDWARE.md)) |
+| `perfil_cpu` | vazio | preencha se a CPU não for o Xeon E5-2673 v3: use `auto:12` para 12 núcleos físicos, `auto:8` para 8, ou um perfil nomeado (ver [HARDWARE.md](./docs/HARDWARE.md)) |
 | `ssh_public_key` | vazio | só se quiser usar uma chave diferente da variável |
 | `publicar_release` | desmarcado | marque para publicar numa Release permanente |
 | `tag` | vazio | obrigatório se marcar o item acima |
@@ -519,6 +519,7 @@ já responde. É a **única manutenção rotineira** do sistema — ver
 | Build falha: "Chave SSH inválida" | colou a chave **privada**, faltou o prefixo `ssh-ed25519`, ou é outro tipo (`-t rsa`) | copie de novo o `.pub` inteiro, começando em `ssh-ed25519` |
 | `git push` no GitHub parou de funcionar | a chave foi sobrescrita na Etapa 1 | registre o novo `.pub` em *Settings → SSH and GPG keys* |
 | Build falha: "espaço insuficiente" | `tamanho` grande demais para o disco do runner | use `6G` |
+| Build falha: "perfil_cpu=auto usaria os núcleos DESTE runner" | `auto` lê a CPU do runner (2 núcleos), não a do destino | use `auto:12` (núcleos físicos do seu Xeon) |
 | `scp` do modelo: "No space left on device" | enviou para `/tmp` (256 MB em RAM) | envie para `/memoria/tmp/` |
 | Pendrive não aparece no boot | Secure Boot ligado, ou ordem de boot | desligue Secure Boot; use o menu de boot (`F12`) |
 | Instalador não abre | pendrive mal gravado | regrave, rode `sync`, troque de pendrive |

@@ -51,20 +51,40 @@ Divisão de cada perfil:
 
 `xeon-e5-2673v3` é o padrão e reproduz exatamente o AGENTS.md.
 
-### Modo `auto`
+### Modo `auto` e `auto:N`
 
-Com `"perfil_ativo": "auto"`, o build lê a topologia da máquina e gera o
-layout com a mesma proporção dos perfis prontos:
+O layout automático usa a mesma proporção dos perfis prontos:
 
 ```
-TTS        = min(3, max(1, núcleos // 4))
-llama.cpp  = núcleos - TTS - 1
-orquestador= último núcleo
+TTS         = min(3, max(1, núcleos // 4))
+llama.cpp   = núcleos - TTS - 1
+orquestador = último núcleo
 ```
 
-Com 12 núcleos isso dá 8/3/1, igual ao AGENTS.md. Use `auto` quando estiver
-construindo a imagem **na própria máquina de destino** (não no CI, que roda em
-2–4 núcleos).
+Com 12 núcleos isso dá 8/3/1, igual ao AGENTS.md.
+
+Há duas formas de informar o tamanho — e a diferença importa:
+
+| Valor | De onde vêm os núcleos | Quando usar |
+|---|---|---|
+| `auto` | da **máquina que está construindo** (sysfs) | build rodando na própria máquina de destino |
+| `auto:N` | de `N`, declarado por você | build em outra máquina: **CI, notebook, VM** |
+
+> **No GitHub Actions use `auto:12`, nunca `auto`.**
+> O runner `ubuntu-24.04` tem 4 vCPU = **2 núcleos físicos**. `auto` leria esse
+> número e falharia com `layout automatico precisa de >= 3 nucleos fisicos`
+> — ou, num runner maior, geraria uma imagem com a topologia errada.
+> O workflow rejeita `auto` puro antes de começar o build.
+
+```bash
+./scripts/perfil_cpu.py mostrar --perfil auto:12
+./scripts/perfil_cpu.py mostrar --perfil auto:8
+```
+
+Com `auto:N`, se a máquina de build **não** tiver exatamente `N` núcleos
+físicos, o layout é canônico (núcleo físico *i* → CPU lógica *i*), o que
+independe da topologia de quem construiu. Se tiver exatamente `N`, o
+mapeamento real de sysfs é usado.
 
 ## 3. Como trocar o perfil
 

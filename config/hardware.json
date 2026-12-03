@@ -1,5 +1,5 @@
 {
-  "_observacao": "Perfis de CPU do assistente. 'perfil_ativo' escolhe qual topologia sera gravada na imagem (GRUB + systemd + scripts). Use 'auto' para detectar os nucleos fisicos no momento do build/instalacao. Os indices em 'cpus' sao de NUCLEOS FISICOS (0 = primeiro nucleo fisico), nunca de hyper-threads: o resolvedor (scripts/perfil_cpu.py) converte para os IDs logicos reais lendo /sys/devices/system/cpu/cpu*/topology. O perfil 'xeon-e5-2673v3' reproduz exatamente a topologia do AGENTS.md.",
+  "_observacao": "Perfis de CPU do assistente. 'perfil_ativo' escolhe qual topologia sera gravada na imagem (GRUB + systemd + scripts). Use 'auto' para detectar a topologia da maquina que constroi (build no proprio alvo) ou 'auto:N' para declarar os N nucleos fisicos da maquina de DESTINO (CI/notebook/VM). No GitHub Actions use 'auto:12' ou um perfil nomeado: 'auto' leria os 2 nucleos fisicos do runner. Os indices em 'cpus' sao de NUCLEOS FISICOS (0 = primeiro nucleo fisico), nunca de hyper-threads: o resolvedor (scripts/perfil_cpu.py) converte para os IDs logicos reais lendo /sys/devices/system/cpu/cpu*/topology. O perfil 'xeon-e5-2673v3' reproduz exatamente a topologia do AGENTS.md.",
   "versao": 1,
   "perfil_ativo": "xeon-e5-2673v3",
   "requisitos": {

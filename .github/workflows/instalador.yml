@@ -25,7 +25,7 @@ on:
         required: false
         default: "bookworm"
       perfil_cpu:
-        description: "Perfil de CPU (xeon-e5-2673v3, epyc-16c, desktop-8c, auto...)"
+        description: "Perfil de CPU (xeon-e5-2673v3, epyc-16c, desktop-8c, auto:12). Vazio usa o perfil_ativo"
         required: false
         default: ""
       ssh_public_key:
@@ -113,6 +113,32 @@ jobs:
           chmod 0600 "$RUNNER_TEMP/chave.pub"
           ssh-keygen -lf "$RUNNER_TEMP/chave.pub"
 
+      - name: Resolver perfil de CPU
+        env:
+          PERFIL_CPU: ${{ inputs.perfil_cpu }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          # O perfil descreve a maquina de DESTINO, nao o runner. `auto` sem
+          # sufixo leria a topologia deste runner (2 nucleos fisicos no
+          # ubuntu-24.04) e geraria uma imagem errada -- ou nem geraria.
+          # Falhar aqui custa segundos; falhar no build custa sete minutos.
+          pedido="${PERFIL_CPU}"
+          if [[ -z "$pedido" ]]; then
+            pedido="$(python3 -c 'import json;print(json.load(open("config/hardware.json")).get("perfil_ativo",""))')"
+          fi
+          if [[ "$pedido" == "auto" ]]; then
+            echo "::error::perfil_cpu=auto usaria os nucleos DESTE runner ($(nproc) vCPU), nao os da maquina de destino. Use auto:N com os nucleos fisicos do alvo (ex.: auto:12 para o Xeon E5-2673 v3) ou um perfil nomeado."
+            exit 1
+          fi
+          mkdir -p "$CI_DIR"
+          if ! python3 scripts/perfil_cpu.py mostrar --perfil "$pedido" > "$CI_DIR/perfil.json"; then
+            echo "::error::perfil de CPU invalido: '$pedido'. Rode scripts/perfil_cpu.py listar para ver as opcoes."
+            exit 1
+          fi
+          echo "--- perfil de CPU resolvido (o JSON completo evita resumo com quoting fragil) ---"
+          cat "$CI_DIR/perfil.json"
+
       - name: Construir imagem do instalador
         env:
           TAMANHO: ${{ inputs.tamanho || '6G' }}
@@ -180,9 +206,11 @@ jobs:
           sha256sum assistente-instalador.img assistente-instalador.img.zst > SHA256SUMS
 
           FINGERPRINT="$(ssh-keygen -lf "$RUNNER_TEMP/chave.pub" | awk '{print $2}')"
-          PERFIL_RESOLVIDO="$(python3 "$GITHUB_WORKSPACE/scripts/perfil_cpu.py" shell \
-            --perfil "$PERFIL_CPU" --config "$GITHUB_WORKSPACE/config/hardware.json" \
-            | sed -n 's/^export ASSISTENTE_CPU_PERFIL=//p')"
+          # Perfil já resolvido no passo "Resolver perfil de CPU" (vale também
+          # quando o input está vazio e o perfil vem do hardware.json).
+          PERFIL_RESOLVIDO="$(python3 -c \
+            'import json,sys;print(json.load(open(sys.argv[1]))["perfil"])' \
+            "$CI_DIR/perfil.json" 2>/dev/null || echo indefinido)"
 
           # O GitHub Releases aceita no máximo 2 GiB por arquivo. 1,5 GiB
           # (1.572.864.000 bytes) deixa margem para a diferença GiB/GiB

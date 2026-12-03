@@ -89,6 +89,12 @@ class TestBlocoEmpacotamento(unittest.TestCase):
         self.corpo = self.blocos[self.NOME]
         self.tmp = Path(tempfile.mkdtemp(prefix="wf-empac-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        # Simula a saída do passo "Resolver perfil de CPU".
+        self.ci_dir = self.tmp / ".ci"
+        self.ci_dir.mkdir()
+        (self.ci_dir / "perfil.json").write_text(
+            '{"perfil": "auto-12c"}\n', encoding="utf-8"
+        )
 
     def _imagem_falsa(self, mib_conteudo):
         """Imagem esparsa (como a real) com `mib_conteudo` de dados aleatórios."""
@@ -111,9 +117,10 @@ class TestBlocoEmpacotamento(unittest.TestCase):
                 "GITHUB_RUN_ID": "1",
                 "PERFIL_CPU": "",
                 "PERFIL_RESOLVIDO": "xeon-e5-2673v3",
-                # O workflow define ASSISTENTE_OUT no env global; o script faz
-                # `cd "$ASSISTENTE_OUT"` antes de empacotar.
+                # O workflow define ASSISTENTE_OUT e CI_DIR no env global; o
+                # script faz `cd "$ASSISTENTE_OUT"` e lê $CI_DIR/perfil.json.
                 "ASSISTENTE_OUT": str(self.tmp),
+                "CI_DIR": str(self.ci_dir),
             }
         )
         (self.tmp / "runner-temp").mkdir(parents=True, exist_ok=True)
@@ -168,6 +175,8 @@ class TestBlocoEmpacotamento(unittest.TestCase):
         metadados = (dist / "METADADOS.txt").read_text(encoding="utf-8")
         for chave in ("perfil_cpu:", "tamanho_img_zst_bytes:", "partes:"):
             self.assertIn(chave, metadados)
+        # O perfil gravado nos metadados é o resolvido pelo passo anterior.
+        self.assertIn("perfil_cpu: auto-12c", metadados)
         self.assertIn("partes: 1", metadados)
         self.assertFalse(
             list(dist.glob("*.parte-*")),
