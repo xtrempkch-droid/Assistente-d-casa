@@ -8,7 +8,11 @@ venv/
 # Build imutável (gerado; não versionar rootfs nem imagem)
 build/rootfs/
 build/out/
+# Imagens SquashFS geradas. O curinga pega qualquer .squashfs em qualquer
+# pasta, então as EXCEÇÕES abaixo precisam vir depois dele: são arquivos de
+# configuração do repositório, não artefatos de build.
 *.squashfs
+!deploy/install/fstab.squashfs
 
 # Partições de runtime (não entram no repositório)
 /models/

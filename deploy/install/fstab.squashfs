@@ -1,0 +1,28 @@
+# =============================================================================
+# /etc/fstab do sistema IMUTÁVEL (root em SquashFS, somente leitura).
+#
+# Este arquivo é embutido na imagem SquashFS e não pode ser editado em runtime.
+# Por isso usa PARTLABEL (nome da partição GPT) em vez de UUID: o instalador
+# grava os nomes "boot", "models" e "memoria" e o mesmo squashfs serve para
+# qualquer máquina.
+#
+# Layout esperado (gravado por deploy/install/instalar_em_disco.sh):
+#   SATA: p1 bios_grub (1M) | p2 ESP (512M) | p3 boot | p4 raiz (squashfs)
+#         p5 models (restante)
+#   NVMe: p1 memoria (disco inteiro)
+#
+# /var é tmpfs porque o root é somente leitura. O journald usa Storage=volatile
+# (ver deploy/etc/journald.conf.d/10-volatile.conf); os logs da aplicação vão
+# para /memoria/log, que é persistente.
+# =============================================================================
+
+PARTLABEL=boot     /boot     ext4  ro,noatime,nosuid,nodev                    0 2
+PARTLABEL=models   /models   ext4  rw,noatime,nosuid,nodev                    0 2
+PARTLABEL=memoria  /memoria  ext4  rw,noatime,nodiratime,nosuid,nodev,noexec  0 2
+
+tmpfs              /var      tmpfs rw,nosuid,nodev,mode=0755,size=1024M       0 0
+tmpfs              /tmp      tmpfs rw,nosuid,nodev,size=256M                  0 0
+tmpfs              /var/tmp  tmpfs rw,nosuid,nodev,size=256M                  0 0
+
+# Sem swap: 16 GB DDR3 + modelo 3B Q4 com --mlock; swap em NVMe só piora.
+# Se quiser swap de emergência, use zram (pacote zram-tools) e nunca o NVMe.
