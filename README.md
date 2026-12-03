@@ -61,7 +61,7 @@ CPUs físicas reais (ignorando hyper-threads) e grava `isolcpus`, `taskset`,
 ├── deploy/
 │   ├── systemd/               # init, llama, orquestrador, hostkeys, TTS (exemplo)
 │   ├── etc/                   # asound.conf, sshd, sysctl, journald
-│   ├── install/               # prep rootfs, instalador Debian, .img, validação
+│   ├── install/               # rootfs, instalador Debian, .img, validar, juntar
 │   ├── models/README.md       # layout da partição /models
 │   └── memoria/README.md      # layout/permissões/backup de /memoria
 ├── docs/
@@ -175,7 +175,8 @@ sudo reboot
 A forma recomendada é deixar o GitHub Actions construir a imagem:
 
 1. cadastre a variável `SSH_PUBLIC_KEY` (sua chave **pública** Ed25519);
-2. Actions → **Instalador USB** → `Run workflow`;
+2. Actions → **Instalador USB** → `Run workflow` (opcional: `perfil_cpu` para
+   outra CPU, `tamanho` para mudar a imagem);
 3. baixe o artifact `assistente-instalador` e grave:
 
 ```bash
@@ -238,8 +239,12 @@ cd orchestrator
 python3 -m unittest discover -s tests -t . -v
 ```
 
-48 testes cobrem texto PT-BR, `<think>`, SQLite/FTS5/WAL, cache TTL, memória,
-gatilhos, SSE do llama.cpp, RTF/cache de TTS, fila ALSA e validação de turnos.
+59 testes cobrem texto PT-BR, `<think>`, SQLite/FTS5/WAL, cache TTL, memória,
+gatilhos, SSE do llama.cpp, RTF/cache de TTS, fila ALSA, validação de turnos e
+o resolvedor de perfil de CPU (topologia, SMT, modo `auto`).
+
+Os scripts de build/instalação têm `--dry-run`; `shellcheck -x` cobre todos os
+`.sh` e `python3 -m py_compile` cobre o Python.
 
 ## Observações de projeto
 
@@ -257,6 +262,7 @@ gatilhos, SSE do llama.cpp, RTF/cache de TTS, fila ALSA e validação de turnos.
 ## Documentação
 
 - [Arquitetura e decisões](./docs/ARQUITETURA.md)
+- [Trocar o hardware (perfis de CPU)](./docs/HARDWARE.md)
 - [Instalação em máquina real](./docs/INSTALACAO.md)
 - [Teste de bancada](./docs/BANCADA.md)
 - [Troca de .gguf via SSH](./docs/TROCA_GGUF.md)
