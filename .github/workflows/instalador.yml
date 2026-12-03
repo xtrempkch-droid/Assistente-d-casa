@@ -204,7 +204,9 @@ jobs:
             PARTES=1
             echo "imagem cabe em um único asset ($TAM_ZST bytes)"
           fi
-          cp SHA256SUMS METADADOS.txt dist/
+          # METADADOS.txt é criado mais abaixo, direto em dist/ -- não copiar
+          # daqui (o arquivo ainda não existe neste ponto).
+          cp SHA256SUMS dist/
           for log in validacao.log particionamento.log; do
             if [[ -f "$log" ]]; then cp "$log" dist/; fi
           done
@@ -226,7 +228,7 @@ jobs:
             echo "limite_asset_github_bytes: 2147483648"
             echo "--- particoes ---"
             sgdisk -p assistente-instalador.img | sed -n '/Number/,$p'
-          } >> dist/METADADOS.txt
+          } > dist/METADADOS.txt
 
           ls -lh dist
 
