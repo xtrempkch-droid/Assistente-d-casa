@@ -71,36 +71,68 @@ validar_chave() {
     [[ $invalidas -eq 0 && $validas -gt 0 ]]
 }
 
-# Garante que os nodes /dev/<disco>N existam. `partprobe` só atualiza a tabela
-# do kernel: quem cria os arquivos em /dev é o udev. Em container (sem udev)
-# ou logo após particionar um disco recém-plugado, os nodes podem demorar ou
-# nunca aparecer -- e o mkfs falharia com "No such file or directory".
+# Lê o major:minor que o KERNEL registrou para a partição (vazio se não existe).
+particao_sysfs() {  # particao_sysfs <disco> <n>
+    cat "/sys/block/$(basename "$1")/$(basename "$(partdev "$1" "$2")")/dev" 2>/dev/null
+}
+
+# Major:minor decimal do node em /dev.
+node_dev() {  # node_dev <caminho>
+    local saida
+    saida="$(stat -c '%Hr %Lr' "$1" 2>/dev/null || true)"
+    if [[ "$saida" =~ ^[0-9]+\ [0-9]+$ ]]; then
+        printf '%s:%s' "${saida%% *}" "${saida##* }"
+        return 0
+    fi
+    # coreutils antigo: %t/%T em hexadecimal.
+    saida="$(stat -c '%t %T' "$1" 2>/dev/null || true)"
+    [[ -n "$saida" ]] || return 1
+    printf '%d:%d' "$((16#${saida%% *}))" "$((16#${saida##* }))"
+}
+
+# Node pronto = existe E aponta para o mesmo device que o kernel registrou.
+# Sem a comparação, um node velho de outro loop (mesmo nome, minor diferente)
+# faz o mkfs/fsck falhar com "No such device or address".
+particao_pronta() {  # particao_pronta <disco> <n>
+    local part mm real
+    part="$(partdev "$1" "$2")"
+    [[ -b "$part" ]] || return 1
+    mm="$(particao_sysfs "$1" "$2")"
+    [[ -n "$mm" ]] || return 0          # kernel sem sysfs: confia no node
+    real="$(node_dev "$part")" || return 0
+    [[ "$real" == "$mm" ]]
+}
+
+# Garante que os nodes /dev/<disco>N existam e correspondam ao kernel.
+# `partprobe` só atualiza a tabela: quem cria os arquivos em /dev é o udev.
+# Em container/live sem udev os nodes podem faltar ou estar desatualizados.
 aguardar_particoes() {  # aguardar_particoes <disco> <n> [n...]
     local disco="$1"; shift
-    local n part nome_disco nome_part major_minor faltando
+    local n part mm major minor faltando
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         faltando=0
         for n in "$@"; do
-            [[ -b "$(partdev "$disco" "$n")" ]] || faltando=1
+            particao_pronta "$disco" "$n" || faltando=1
         done
         (( faltando == 0 )) && return 0
+        for n in "$@"; do
+            part="$(partdev "$disco" "$n")"
+            particao_pronta "$disco" "$n" && continue
+            mm="$(particao_sysfs "$disco" "$n")"
+            [[ -n "$mm" ]] || continue   # kernel ainda não registrou
+            major="${mm%%:*}"; minor="${mm##*:}"
+            rm -f "$part" 2>/dev/null
+            mknod "$part" b "$major" "$minor" 2>/dev/null \
+                || mknod -m 0660 "$part" b "$major" "$minor" 2>/dev/null || true
+            chmod 0660 "$part" 2>/dev/null || true
+        done
         partprobe "$disco" 2>/dev/null || true
         command -v partx >/dev/null 2>&1 && partx -a "$disco" 2>/dev/null || true
         udevadm settle 2>/dev/null || true
         sleep 1
     done
-    # Último recurso: o kernel já registrou a partição em sysfs; criamos o node.
-    nome_disco="$(basename "$disco")"
     for n in "$@"; do
-        part="$(partdev "$disco" "$n")"
-        [[ -b "$part" ]] && continue
-        nome_part="$(basename "$part")"
-        major_minor="$(cat "/sys/block/$nome_disco/$nome_part/dev" 2>/dev/null)" || continue
-        mknod "$part" b "${major_minor%%:*}" "${major_minor##*:}" 2>/dev/null || true
-        chmod 0660 "$part" 2>/dev/null || true
-    done
-    for n in "$@"; do
-        [[ -b "$(partdev "$disco" "$n")" ]] || return 1
+        particao_pronta "$disco" "$n" || return 1
     done
     return 0
 }
