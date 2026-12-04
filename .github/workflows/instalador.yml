@@ -53,7 +53,6 @@ concurrency:
 
 env:
   DEBIAN_FRONTEND: noninteractive
-  # github.workspace (e não runner.temp) é permitido no env do workflow.
   CI_DIR: ${{ github.workspace }}/.ci
   ASSISTENTE_ROOTFS: ${{ github.workspace }}/.ci/rootfs
   ASSISTENTE_OUT: ${{ github.workspace }}/.ci/out
@@ -100,16 +99,20 @@ jobs:
         run: |
           set -euo pipefail
           chave="${KEY_INPUT:-$KEY_VAR}"
+
           if [[ -z "${chave// }" ]]; then
             echo "::error::SSH é obrigatório. Defina a variável de repositório SSH_PUBLIC_KEY ou preencha ssh_public_key."
             exit 1
           fi
+
           printf '%s\n' "$chave" > "$RUNNER_TEMP/chave.pub"
           sed -i 's/\r$//' "$RUNNER_TEMP/chave.pub"
+
           if ! grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+' "$RUNNER_TEMP/chave.pub"; then
             echo "::error::Chave SSH inválida. Use ssh-ed25519, ssh-rsa ou ecdsa."
             exit 1
           fi
+
           chmod 0600 "$RUNNER_TEMP/chave.pub"
           ssh-keygen -lf "$RUNNER_TEMP/chave.pub"
 
@@ -119,24 +122,27 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
-          # O perfil descreve a maquina de DESTINO, nao o runner. `auto` sem
-          # sufixo leria a topologia deste runner (2 nucleos fisicos no
-          # ubuntu-24.04) e geraria uma imagem errada -- ou nem geraria.
-          # Falhar aqui custa segundos; falhar no build custa sete minutos.
+
           pedido="${PERFIL_CPU}"
+
           if [[ -z "$pedido" ]]; then
-            pedido="$(python3 -c 'import json;print(json.load(open("config/hardware.json")).get("perfil_ativo",""))')"
+            pedido="$(python3 -c 'import json; print(json.load(open(\"config/hardware.json\")).get(\"perfil_ativo\", \"\"))')"
           fi
+
           if [[ "$pedido" == "auto" ]]; then
-            echo "::error::perfil_cpu=auto usaria os nucleos DESTE runner ($(nproc) vCPU), nao os da maquina de destino. Use auto:N com os nucleos fisicos do alvo (ex.: auto:12 para o Xeon E5-2673 v3) ou um perfil nomeado."
+            echo "::error::perfil_cpu=auto usaria os núcleos deste runner ($(nproc) vCPU), não os da máquina de destino."
+            echo "::error::Use auto:N com os núcleos físicos do alvo, por exemplo auto:12."
             exit 1
           fi
+
           mkdir -p "$CI_DIR"
+
           if ! python3 scripts/perfil_cpu.py mostrar --perfil "$pedido" > "$CI_DIR/perfil.json"; then
-            echo "::error::perfil de CPU invalido: '$pedido'. Rode scripts/perfil_cpu.py listar para ver as opcoes."
+            echo "::error::Perfil de CPU inválido: '$pedido'. Rode scripts/perfil_cpu.py listar."
             exit 1
           fi
-          echo "--- perfil de CPU resolvido (o JSON completo evita resumo com quoting fragil) ---"
+
+          echo "--- perfil de CPU resolvido ---"
           cat "$CI_DIR/perfil.json"
 
       - name: Construir imagem do instalador
@@ -148,8 +154,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$ASSISTENTE_OUT" "$CI_DIR"
+
           extra=()
           [[ -n "$PERFIL_CPU" ]] && extra+=(--perfil-cpu "$PERFIL_CPU")
+
           sudo env \
             ASSISTENTE_ROOTFS="$ASSISTENTE_ROOTFS" \
             ASSISTENTE_OUT="$ASSISTENTE_OUT" \
@@ -171,14 +179,25 @@ jobs:
       - name: Testar plano de particionamento (dry-run)
         run: |
           set -euo pipefail
-          # Extrai o SquashFS interno do live e roda o instalador em modo
-          # dry-run contra um disco em branco (loop). Nada é gravado.
+
           IMG="$ASSISTENTE_OUT/assistente-instalador.img"
           LOOP_IMG="$(sudo losetup -Pf --show "$IMG")"
-          cleanup_img() { sudo umount /mnt/live-teste 2>/dev/null || true; sudo losetup -d "$LOOP_IMG" 2>/dev/null || true; }
+
+          cleanup_img() {
+            sudo umount /mnt/live-teste 2>/dev/null || true
+            sudo losetup -d "$LOOP_IMG" 2>/dev/null || true
+          }
+
           trap cleanup_img EXIT
+
           sudo mkdir -p /mnt/live-teste
-          if [[ "$LOOP_IMG" =~ [0-9]$ ]]; then P3="${LOOP_IMG}p3"; else P3="${LOOP_IMG}3"; fi
+
+          if [[ "$LOOP_IMG" =~ [0-9]$ ]]; then
+            P3="${LOOP_IMG}p3"
+          else
+            P3="${LOOP_IMG}3"
+          fi
+
           sudo mount -o ro "$P3" /mnt/live-teste
           sudo cp /mnt/live-teste/opt/instalador/assistente-root.squashfs "$RUNNER_TEMP/root.squashfs"
           sudo umount /mnt/live-teste
@@ -188,6 +207,7 @@ jobs:
           truncate -s 8G "$RUNNER_TEMP/disco-teste.img"
           LOOP_DISCO="$(sudo losetup -f --show "$RUNNER_TEMP/disco-teste.img")"
           trap 'sudo losetup -d "$LOOP_DISCO" 2>/dev/null || true' EXIT
+
           sudo ./deploy/install/instalar_em_disco.sh \
             --disco "$LOOP_DISCO" \
             --memoria-no-sata 2048 \
@@ -201,49 +221,58 @@ jobs:
         run: |
           set -euo pipefail
           cd "$ASSISTENTE_OUT"
+
           echo "Comprimindo (zstd -10)..."
-          zstd -T0 -10 -f -q assistente-instalador.img -o assistente-instalador.img.zst
-          sha256sum assistente-instalador.img assistente-instalador.img.zst > SHA256SUMS
-          FINGERPRINT="$(ssh-keygen -lf "$RUNNER_TEMP/chave.pub" | awk '{print $2}')"
-          # Perfil já resolvido no passo "Resolver perfil de CPU" (vale também
-          # quando o input está vazio e o perfil vem do hardware.json).
+          zstd -T0 -10 -f -q assistente-instalador.img \
+            -o assistente-instalador.img.zst
+
+          sha256sum assistente-instalador.img assistente-instalador.img.zst \
+            > SHA256SUMS
+
           PERFIL_RESOLVIDO="$(python3 -c \
-            'import json,sys;print(json.load(open(sys.argv[1]))["perfil"])' \
+            'import json,sys; print(json.load(open(sys.argv[1]))[\"perfil\"])' \
             "$CI_DIR/perfil.json" 2>/dev/null || echo indefinido)"
 
-          # O GitHub Releases aceita no máximo 2 GiB por arquivo. 1,5 GiB
-          # (1.572.864.000 bytes) deixa margem para a diferença GiB/GiB
-          # binário e para futuras mudanças de limite. Abaixo disso a imagem
-          # viaja inteira; acima, é fatiada e o usuário junta com
-          # juntar_imagem.sh (que também valida os SHA256).
           LIMITE=$((1500 * 1024 * 1024))
           TAM_ZST=$(stat -c %s assistente-instalador.img.zst)
-          rm -rf dist && mkdir -p dist
+
+          rm -rf dist
+          mkdir -p dist
+
           if (( TAM_ZST > LIMITE )); then
             split -b "$LIMITE" -d -a 2 \
-              assistente-instalador.img.zst "dist/assistente-instalador.img.zst.parte-"
-            # Nomes relativos: juntar_imagem.sh roda na pasta baixada, sem "dist/".
-            ( cd dist && sha256sum ./*.parte-* | sed 's|\./||' > SHA256SUMS.partes )
+              assistente-instalador.img.zst \
+              "dist/assistente-instalador.img.zst.parte-"
+
+            (
+              cd dist
+              sha256sum ./*.parte-* | sed 's|\./||' > SHA256SUMS.partes
+            )
+
             PARTES=$(find dist -maxdepth 1 -name '*.parte-*' | wc -l | tr -d ' ')
-            echo "imagem fatiada em $PARTES partes de até 1,5 GiB"
+            echo "Imagem fatiada em $PARTES partes de até 1,5 GiB"
           else
             cp assistente-instalador.img.zst dist/
             PARTES=1
-            echo "imagem cabe em um único asset ($TAM_ZST bytes)"
+            echo "Imagem cabe em um único asset ($TAM_ZST bytes)"
           fi
-          # METADADOS.txt é criado mais abaixo, direto em dist/ -- não copiar
-          # daqui (o arquivo ainda não existe neste ponto).
-          cp SHA256SUMS dist/
-          for log in validacao.log particionamento.log; do
-            if [[ -f "$log" ]]; then cp "$log" dist/; fi
-          done
-          install -m 0755 "$GITHUB_WORKSPACE/deploy/install/juntar_imagem.sh" dist/
 
-          # Trava final: nenhum asset pode passar de 2 GiB (limite do Release).
-          # Se isto disparar, o split está errado e o upload falharia no fim.
-          MAIOR_ASSET=$(find dist -maxdepth 1 -type f -printf '%s\n' | sort -n | tail -1)
+          cp SHA256SUMS dist/
+
+          for log in validacao.log particionamento.log; do
+            if [[ -f "$log" ]]; then
+              cp "$log" dist/
+            fi
+          done
+
+          install -m 0755 \
+            "$GITHUB_WORKSPACE/deploy/install/juntar_imagem.sh" dist/
+
+          MAIOR_ASSET=$(find dist -maxdepth 1 -type f -printf '%s\n' \
+            | sort -n | tail -1)
+
           if (( MAIOR_ASSET > 2147483648 )); then
-            echo "::error::asset de $MAIOR_ASSET bytes excede o limite de 2 GiB do GitHub Releases"
+            echo "::error::Asset de $MAIOR_ASSET bytes excede o limite de 2 GiB."
             exit 1
           fi
 
@@ -284,7 +313,7 @@ jobs:
           name: assistente-instalador
           path: dist
 
-            - name: Publicar na Release
+      - name: Publicar na Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
@@ -296,17 +325,15 @@ jobs:
           fi
 
           if [[ -z "$TAG" ]]; then
-            echo "::error::tag obrigatória para publicar a Release"
+            echo "::error::Tag obrigatória para publicar a Release"
             exit 1
           fi
 
-          # Impede tags que possam escapar da variável shell ou interpretar opções do gh.
           if [[ ! "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
-            echo "::error::tag inválida: '$TAG'. Use uma tag no formato v1.2.3."
+            echo "::error::Tag inválida: '$TAG'. Use uma tag no formato v1.2.3."
             exit 1
           fi
 
-          # Em execução manual, garante que a tag Git exista no commit atual.
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             if ! git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
               git config user.name "github-actions[bot]"
@@ -315,17 +342,18 @@ jobs:
               git push origin "refs/tags/$TAG"
             fi
           fi
+
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            NOTAS="Imagem do instalador USB (raw). Ver docs/INSTALACAO.md, secao Limites do GitHub."
-            NOTAS="$NOTAS SSH e obrigatorio; a chave publica esta embutida no instalador."
-            NOTAS="$NOTAS Se a imagem vier em partes (.parte-00, .parte-01...), rode"
-            NOTAS="$NOTAS juntar_imagem.sh na pasta baixada antes do dd."
+            NOTAS="Imagem do instalador USB (raw). Ver docs/INSTALACAO.md."
+            NOTAS="$NOTAS SSH é obrigatório; a chave pública está embutida no instalador."
+            NOTAS="$NOTAS Se a imagem vier em partes, execute juntar_imagem.sh antes do dd."
+
             gh release create "$TAG" \
               --title "Assistente de Casa $TAG" \
               --notes "$NOTAS"
           fi
-          # Cada asset precisa ficar abaixo de 2 GiB; o build já fatia acima de
-          # 1,5 GiB, então este upload nunca estoura o limite por arquivo.
+
           gh release upload "$TAG" dist/* --clobber
+
           echo "--- assets publicados ---"
           gh release view "$TAG" --json assets --jq '.assets[].name'
