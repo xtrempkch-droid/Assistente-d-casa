@@ -285,19 +285,36 @@ jobs:
           name: assistente-instalador
           path: dist
 
-      - name: Publicar na Release
+            - name: Publicar na Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          # Em push de tag, usa a própria tag; em dispatch, exige o input.
+
           if [[ -z "$TAG" && "$GITHUB_REF_TYPE" == "tag" ]]; then
             TAG="$GITHUB_REF_NAME"
           fi
+
           if [[ -z "$TAG" ]]; then
             echo "::error::tag obrigatória para publicar a Release"
             exit 1
+          fi
+
+          # Impede tags que possam escapar da variável shell ou interpretar opções do gh.
+          if [[ ! "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::tag inválida: '$TAG'. Use uma tag no formato v1.2.3."
+            exit 1
+          fi
+
+          # Em execução manual, garante que a tag Git exista no commit atual.
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            if ! git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "$TAG" -m "Release $TAG"
+              git push origin "refs/tags/$TAG"
+            fi
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             NOTAS="Imagem do instalador USB (raw). Ver docs/INSTALACAO.md, secao Limites do GitHub."
