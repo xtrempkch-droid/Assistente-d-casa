@@ -1,0 +1,283 @@
+name: Criador de Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da Release (ex.: v1.0.0)"
+        required: true
+        type: string
+        default: "v1.0.0"
+      ssh_public_key:
+        description: "Chave pública SSH (.pub). Pode ficar vazia se SSH_PUBLIC_KEY estiver cadastrada."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: releaser-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  CI_DIR: ${{ github.workspace }}/.ci
+  ASSISTENTE_ROOTFS: ${{ github.workspace }}/.ci/rootfs
+  ASSISTENTE_OUT: ${{ github.workspace }}/.ci/out
+  ASSISTENTE_DEBOOTSTRAP_CACHE: ${{ github.workspace }}/.ci/debootstrap-cache
+
+jobs:
+  build-and-release:
+    name: Gerar imagem padrão e publicar Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Liberar espaço do runner
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h /
+
+      - name: Instalar ferramentas de build
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            debootstrap squashfs-tools gdisk parted dosfstools e2fsprogs \
+            grub-pc-bin grub-efi-amd64-bin grub2-common mtools rsync \
+            util-linux zstd openssh-client
+
+      - name: Cache do debootstrap
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ci/debootstrap-cache
+          key: debootstrap-${{ runner.os }}-bookworm-${{ hashFiles('deploy/install/preparar_rootfs.sh') }}
+          restore-keys: |
+            debootstrap-${{ runner.os }}-bookworm-
+
+      - name: Preparar chave SSH pública
+        env:
+          KEY_INPUT: ${{ inputs.ssh_public_key }}
+          KEY_VAR: ${{ vars.SSH_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+
+          chave="${KEY_INPUT:-$KEY_VAR}"
+
+          if [[ -z "${chave// }" ]]; then
+            echo "::error::Cadastre SSH_PUBLIC_KEY em Settings > Secrets and variables > Actions > Variables, ou informe ssh_public_key."
+            exit 1
+          fi
+
+          printf '%s\n' "$chave" > "$RUNNER_TEMP/chave.pub"
+          sed -i 's/\r$//' "$RUNNER_TEMP/chave.pub"
+
+          if ! grep -Eq '^ssh-ed25519[[:space:]]+[A-Za-z0-9+/=]+' "$RUNNER_TEMP/chave.pub"; then
+            echo "::error::Informe uma chave pública SSH Ed25519 (.pub), nunca a chave privada."
+            exit 1
+          fi
+
+          chmod 0600 "$RUNNER_TEMP/chave.pub"
+          ssh-keygen -lf "$RUNNER_TEMP/chave.pub"
+
+      - name: Resolver perfil de CPU automático
+        run: |
+          set -euo pipefail
+          mkdir -p "$CI_DIR"
+          python3 scripts/perfil_cpu.py mostrar --perfil auto:12 \
+            > "$CI_DIR/perfil.json"
+          cat "$CI_DIR/perfil.json"
+
+      - name: Gerar imagem padrão
+        env:
+          ASSISTENTE_SSH_KEY_FILE: ${{ runner.temp }}/chave.pub
+        run: |
+          set -euo pipefail
+          mkdir -p "$ASSISTENTE_OUT"
+
+          sudo env \
+            ASSISTENTE_ROOTFS="$ASSISTENTE_ROOTFS" \
+            ASSISTENTE_OUT="$ASSISTENTE_OUT" \
+            ASSISTENTE_DEBOOTSTRAP_CACHE="$ASSISTENTE_DEBOOTSTRAP_CACHE" \
+            ASSISTENTE_SSH_KEY_FILE="$RUNNER_TEMP/chave.pub" \
+            ./deploy/install/criar_usb_instalador.sh \
+              --tamanho 6G \
+              --suite bookworm \
+              --perfil-cpu auto:12 \
+              --ssh-key-arquivo "$RUNNER_TEMP/chave.pub"
+
+      - name: Validar imagem
+        run: |
+          set -euo pipefail
+          sudo ./deploy/install/validar_imagem.sh \
+            --imagem "$ASSISTENTE_OUT/assistente-instalador.img" \
+            2>&1 | tee "$ASSISTENTE_OUT/validacao.log"
+
+      - name: Testar particionamento
+        run: |
+          set -euo pipefail
+
+          IMG="$ASSISTENTE_OUT/assistente-instalador.img"
+          LOOP_IMG="$(sudo losetup -Pf --show "$IMG")"
+
+          cleanup_img() {
+            sudo umount /mnt/live-teste 2>/dev/null || true
+            sudo losetup -d "$LOOP_IMG" 2>/dev/null || true
+          }
+
+          trap cleanup_img EXIT
+          sudo mkdir -p /mnt/live-teste
+
+          if [[ "$LOOP_IMG" =~ [0-9]$ ]]; then
+            P3="${LOOP_IMG}p3"
+          else
+            P3="${LOOP_IMG}3"
+          fi
+
+          sudo mount -o ro "$P3" /mnt/live-teste
+          sudo cp /mnt/live-teste/opt/instalador/assistente-root.squashfs \
+            "$RUNNER_TEMP/root.squashfs"
+          sudo umount /mnt/live-teste
+          cleanup_img
+          trap - EXIT
+
+          truncate -s 8G "$RUNNER_TEMP/disco-teste.img"
+          LOOP_DISCO="$(sudo losetup -f --show "$RUNNER_TEMP/disco-teste.img")"
+          trap 'sudo losetup -d "$LOOP_DISCO" 2>/dev/null || true' EXIT
+
+          sudo ./deploy/install/instalar_em_disco.sh \
+            --disco "$LOOP_DISCO" \
+            --memoria-no-sata 2048 \
+            --squashfs "$RUNNER_TEMP/root.squashfs" \
+            --ssh-key-arquivo "$RUNNER_TEMP/chave.pub" \
+            --dry-run | tee "$ASSISTENTE_OUT/particionamento.log"
+
+      - name: Compactar e preparar assets
+        run: |
+          set -euo pipefail
+          cd "$ASSISTENTE_OUT"
+
+          zstd -T0 -10 -f -q \
+            assistente-instalador.img \
+            -o assistente-instalador.img.zst
+
+          sha256sum \
+            assistente-instalador.img \
+            assistente-instalador.img.zst \
+            > SHA256SUMS
+
+          rm -rf dist
+          mkdir -p dist
+
+          LIMITE=$((1500 * 1024 * 1024))
+          TAMANHO=$(stat -c %s assistente-instalador.img.zst)
+
+          if (( TAMANHO > LIMITE )); then
+            split -b "$LIMITE" -d -a 2 \
+              assistente-instalador.img.zst \
+              "dist/assistente-instalador.img.zst.parte-"
+
+            (
+              cd dist
+              sha256sum ./*.parte-* |
+                sed 's|\./||' > SHA256SUMS.partes
+            )
+
+            PARTES=$(find dist -maxdepth 1 -name '*.parte-*' |
+              wc -l | tr -d ' ')
+            echo "Imagem dividida em $PARTES partes"
+          else
+            cp assistente-instalador.img.zst dist/
+            PARTES=1
+          fi
+
+          cp SHA256SUMS dist/
+
+          for log in validacao.log particionamento.log; do
+            if [[ -f "$log" ]]; then
+              cp "$log" dist/
+            fi
+          done
+
+          install -m 0755 \
+            "$GITHUB_WORKSPACE/deploy/install/juntar_imagem.sh" \
+            dist/
+
+          MAIOR_ASSET=$(find dist -maxdepth 1 -type f -printf '%s\n' |
+            sort -n | tail -1)
+
+          if (( MAIOR_ASSET > 2147483648 )); then
+            echo "::error::Asset excede o limite de 2 GiB do GitHub Releases."
+            exit 1
+          fi
+
+          {
+            echo "perfil_cpu: auto:12"
+            echo "descricao_perfil: 12 núcleos físicos no destino"
+            echo "suite: bookworm"
+            echo "tamanho_imagem: 6G"
+            echo "tamanho_img_zst_bytes: $TAMANHO"
+            echo "partes: $PARTES"
+            echo "maior_asset_bytes: $MAIOR_ASSET"
+            echo "limite_asset_github_bytes: 2147483648"
+            echo "--- partições ---"
+            sgdisk -p assistente-instalador.img |
+              sed -n '/Number/,$p'
+          } > dist/METADADOS.txt
+
+          ls -lh dist
+
+      - name: Publicar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistente-instalador-6g-bookworm-auto12
+          path: ${{ github.workspace }}/.ci/out/dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Criar tag e publicar Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Tag inválida: '$TAG'. Use o formato v1.0.0."
+            exit 1
+          fi
+
+          if ! git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Release $TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Assistente de Casa $TAG — imagem padrão" \
+              --notes "Imagem padrão pronta para uso:
+          - tamanho: 6G
+          - Debian: bookworm
+          - CPU: auto:12 (12 núcleos físicos no destino)
+          
+          Para CPUs, tamanhos ou configurações diferentes, use o workflow Instalador USB ou faça o build manualmente conforme docs/INSTALACAO.md.
+          
+          A imagem não inclui modelo GGUF. Consulte docs/TROCA_GGUF.md.
+          Confira SHA256SUMS. Se houver partes, execute juntar_imagem.sh antes de gravar."
+          fi
+
+          gh release upload "$TAG" \
+            "$GITHUB_WORKSPACE/.ci/out/dist"/* \
+            --clobber
+
+          echo "--- Assets publicados ---"
+          gh release view "$TAG" --json assets --jq '.assets[].name'
