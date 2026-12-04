@@ -204,7 +204,6 @@ jobs:
           echo "Comprimindo (zstd -10)..."
           zstd -T0 -10 -f -q assistente-instalador.img -o assistente-instalador.img.zst
           sha256sum assistente-instalador.img assistente-instalador.img.zst > SHA256SUMS
-
           FINGERPRINT="$(ssh-keygen -lf "$RUNNER_TEMP/chave.pub" | awk '{print $2}')"
           # Perfil já resolvido no passo "Resolver perfil de CPU" (vale também
           # quando o input está vazio e o perfil vem do hardware.json).
